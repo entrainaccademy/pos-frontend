@@ -36,9 +36,7 @@ export default function POSHeader({
         {/* Brand */}
         <div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">
-              The Laban Wala
-            </h1>
+          
             <span className="hidden sm:inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-700">
               POS
             </span>

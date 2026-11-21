@@ -4,6 +4,7 @@ export default function ProductCatalog({
   products,
   cartItems,
   onAddToCart,
+  onOpenEditProduct,
   isLoading = false,
   loadError = null,
   onRetryLoad,
@@ -195,24 +196,39 @@ export default function ProductCatalog({
                     <span className="text-base font-black text-slate-900">
                       ₹{product.price}
                     </span>
-                    <button
-                      type="button"
-                      disabled={isUnavailable}
-                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                        isUnavailable
-                          ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                          : qtyInCart > 0
-                          ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
-                          : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-blue-600 hover:border-blue-600 hover:text-white'
-                      }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!isUnavailable) onAddToCart(product);
-                      }}
-                    >
-                      <span>+</span>
-                      <span>{qtyInCart > 0 ? 'Add More' : 'Add'}</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {onOpenEditProduct && (
+                        <button
+                          type="button"
+                          className="cursor-pointer flex h-7 w-7 items-center justify-center rounded-xl border border-slate-200 bg-white text-xs text-slate-500 hover:border-blue-600 hover:text-blue-600 hover:bg-blue-50 transition-all active:scale-95 shadow-2xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenEditProduct(product);
+                          }}
+                          title="Update menu item (price, stock, details)"
+                        >
+                          ✏️
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isUnavailable}
+                        className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                          isUnavailable
+                            ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                            : qtyInCart > 0
+                            ? 'bg-blue-600 text-white shadow-xs hover:bg-blue-700'
+                            : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-blue-600 hover:border-blue-600 hover:text-white'
+                        }`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!isUnavailable) onAddToCart(product);
+                        }}
+                      >
+                        <span>+</span>
+                        <span>{qtyInCart > 0 ? 'Add More' : 'Add'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

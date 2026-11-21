@@ -7,6 +7,8 @@ import KOTModal from './components/KOTModal';
 import OrderHistoryModal from './components/OrderHistoryModal';
 import AdminLoginModal from './components/AdminLoginModal';
 import AddProductModal from './components/AddProductModal';
+import EditProductModal from './components/EditProductModal';
+import UpdateBillItemModal from './components/UpdateBillItemModal';
 import MergeBillsModal from './components/MergeBillsModal';
 import AdminDashboard from './components/AdminDashboard';
 import { sampleProducts } from './data/sampleProducts';
@@ -58,6 +60,10 @@ export default function App() {
 
   const [activeBillId, setActiveBillId] = useState('bill_1');
   const [showMergeModal, setShowMergeModal] = useState(false);
+
+  // Item updation state: in the current bill (cart) & on the POS menu catalog
+  const [billItemToUpdate, setBillItemToUpdate] = useState(null);
+  const [productToEditOnPOS, setProductToEditOnPOS] = useState(null);
 
   // Current active bill object
   const activeBill = useMemo(() => {
@@ -372,6 +378,39 @@ export default function App() {
     }
   };
 
+  // Updation for an item already in the current bill (quantity, custom price, instructions)
+  const handleUpdateCartItem = (updatedItem) => {
+    updateActiveBill((bill) => ({
+      ...bill,
+      cartItems: bill.cartItems.map((item) =>
+        item.id === updatedItem.id
+          ? {
+              ...item,
+              quantity: Number(updatedItem.quantity) || 1,
+              price: Number(updatedItem.price) !== undefined ? Number(updatedItem.price) : item.price,
+              notes: (updatedItem.notes || '').trim(),
+              total: (Number(updatedItem.price) !== undefined ? Number(updatedItem.price) : item.price) * (Number(updatedItem.quantity) || 1),
+            }
+          : item
+      ),
+    }));
+    setBillItemToUpdate(null);
+  };
+
+  // Updation for a menu item directly from the billing side catalog
+  const handleOpenEditProductFromPOS = (product) => {
+    if (!adminToken) {
+      setShowAdminLoginModal(true);
+      return;
+    }
+    setProductToEditOnPOS(product);
+  };
+
+  const handleProductUpdatedFromPOS = (updatedProd) => {
+    handleProductUpdated(updatedProd);
+    setProductToEditOnPOS(null);
+  };
+
   // 4. Confirm Payment and Send Order to Backend
   const handleConfirmOrder = async (orderPayload) => {
     setIsSubmittingOrder(true);
@@ -532,6 +571,7 @@ export default function App() {
             products={products}
             cartItems={activeCartItems}
             onAddToCart={handleAddToCart}
+            onOpenEditProduct={handleOpenEditProductFromPOS}
             isLoading={isLoadingProducts}
             loadError={catalogError}
             onRetryLoad={loadBackendProducts}
@@ -544,6 +584,7 @@ export default function App() {
             cartItems={activeCartItems}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
+            onOpenEditItem={(item) => setBillItemToUpdate(item)}
             onClearCart={handleClearCart}
             serviceType={activeBill?.serviceType || 'Takeaway'}
             tableNumber={activeBill?.tableNumber || 'T-1'}
@@ -618,6 +659,24 @@ export default function App() {
         onClose={() => setShowAddProductModal(false)}
         token={adminToken}
         onProductCreated={handleProductCreated}
+      />
+
+      {/* Update Bill Item Modal (Directly in Current Order on Billing side) */}
+      <UpdateBillItemModal
+        isOpen={!!billItemToUpdate}
+        onClose={() => setBillItemToUpdate(null)}
+        item={billItemToUpdate}
+        onSaveItem={handleUpdateCartItem}
+        onRemoveItem={handleRemoveItem}
+      />
+
+      {/* Edit Menu Product Modal (Directly from Billing side Catalog) */}
+      <EditProductModal
+        isOpen={!!productToEditOnPOS}
+        onClose={() => setProductToEditOnPOS(null)}
+        product={productToEditOnPOS}
+        token={adminToken}
+        onProductUpdated={handleProductUpdatedFromPOS}
       />
 
       {/* Merge Open Bills Modal */}

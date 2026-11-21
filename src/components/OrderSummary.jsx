@@ -4,6 +4,7 @@ export default function OrderSummary({
   cartItems,
   onUpdateQuantity,
   onRemoveItem,
+  onOpenEditItem,
   onClearCart,
   serviceType,
   tableNumber,
@@ -66,6 +67,7 @@ export default function OrderSummary({
         price: item.price,
         quantity: item.quantity,
         total: item.price * item.quantity,
+        notes: item.notes || '',
       })),
       subtotal,
       discount: discountAmount,
@@ -142,13 +144,22 @@ export default function OrderSummary({
               className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition-colors hover:bg-slate-50"
             >
               {/* Info */}
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-bold text-slate-900">
+              <div
+                className={`min-w-0 flex-1 ${onOpenEditItem ? 'cursor-pointer group/item' : ''}`}
+                onClick={() => onOpenEditItem && onOpenEditItem(item)}
+                title="Click to update quantity, price, or add notes"
+              >
+                <div className="truncate text-xs font-bold text-slate-900 group-hover/item:text-blue-600 transition-colors">
                   {item.name}
                 </div>
                 <div className="text-[11px] font-medium text-slate-500">
                   ₹{item.price} each
                 </div>
+                {item.notes && (
+                  <div className="mt-0.5 inline-block max-w-full truncate rounded bg-amber-100/80 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
+                    📝 {item.notes}
+                  </div>
+                )}
               </div>
 
               {/* Stepper Controls */}
@@ -176,14 +187,24 @@ export default function OrderSummary({
                 </button>
               </div>
 
-              {/* Total & Delete */}
-              <div className="flex items-center gap-2">
-                <div className="min-w-[48px] text-right text-xs font-black text-slate-900">
+              {/* Total, Edit & Delete */}
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="min-w-[44px] text-right text-xs font-black text-slate-900">
                   ₹{item.price * item.quantity}
                 </div>
+                {onOpenEditItem && (
+                  <button
+                    type="button"
+                    className="cursor-pointer flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-slate-500 hover:border-blue-500 hover:text-blue-600 hover:bg-blue-50 transition-all active:scale-95 shadow-2xs"
+                    onClick={() => onOpenEditItem(item)}
+                    title="Update item (quantity, price, notes)"
+                  >
+                    ✏️
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="cursor-pointer text-slate-400 hover:text-red-600"
+                  className="cursor-pointer flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all"
                   onClick={() => onRemoveItem(item.id)}
                   disabled={isSubmittingOrder}
                   title="Remove item"

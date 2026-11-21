@@ -95,7 +95,7 @@ export default function KOTModal({
           )}
 
           <div className="text-center">
-            <h2 className="text-base font-black tracking-wider">THE LABAN WALA</h2>
+            <h2 className="text-base font-black tracking-wider"></h2>
             <div className="text-xs font-bold tracking-widest text-slate-700">
               KITCHEN ORDER TICKET
             </div>
@@ -162,6 +162,11 @@ export default function KOTModal({
                       <span className="ml-1 text-[10px] text-slate-500">
                         [{item.category}]
                       </span>
+                    )}
+                    {item.notes && (
+                      <div className="text-[10px] italic font-semibold text-slate-800">
+                        * {item.notes}
+                      </div>
                     )}
                   </div>
                 </div>
