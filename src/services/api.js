@@ -1,4 +1,9 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+// Normalize API Base URL so it always ends with /api and never has trailing slashes
+let configuredBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
+if (!configuredBase.endsWith('/api')) {
+  configuredBase = `${configuredBase}/api`;
+}
+const API_BASE_URL = configuredBase;
 
 /**
  * Health check endpoint
