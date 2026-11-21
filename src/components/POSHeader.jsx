@@ -7,6 +7,7 @@ export default function POSHeader({
   setTableNumber,
   orderHistoryCount,
   onOpenHistory,
+  onOpenMenuManagement,
   backendStatus,
   isAdminLoggedIn = false,
   adminUser = null,
@@ -116,6 +117,20 @@ export default function POSHeader({
             </span>
           )}
         </button>
+
+        {/* Menu Management Option on Billing Page */}
+        {onOpenMenuManagement && (
+          <button
+            type="button"
+            onClick={onOpenMenuManagement}
+            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-blue-700 shadow-2xs transition-all hover:bg-blue-100 hover:border-blue-300 active:scale-95"
+            title="Open Menu Management (Add items, modify prices, toggle stock)"
+          >
+            <span>🍰</span>
+            <span className="hidden sm:inline">Menu Management</span>
+            <span className="sm:hidden">Menu</span>
+          </button>
+        )}
 
         {/* Admin Login / Session Controls */}
         {isAdminLoggedIn ? (

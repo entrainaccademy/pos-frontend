@@ -9,6 +9,7 @@ import AdminLoginModal from './components/AdminLoginModal';
 import AddProductModal from './components/AddProductModal';
 import EditProductModal from './components/EditProductModal';
 import UpdateBillItemModal from './components/UpdateBillItemModal';
+import MenuManagementModal from './components/MenuManagementModal';
 import MergeBillsModal from './components/MergeBillsModal';
 import AdminDashboard from './components/AdminDashboard';
 import { sampleProducts } from './data/sampleProducts';
@@ -64,6 +65,7 @@ export default function App() {
   // Item updation state: in the current bill (cart) & on the POS menu catalog
   const [billItemToUpdate, setBillItemToUpdate] = useState(null);
   const [productToEditOnPOS, setProductToEditOnPOS] = useState(null);
+  const [showMenuManagementModal, setShowMenuManagementModal] = useState(false);
 
   // Current active bill object
   const activeBill = useMemo(() => {
@@ -411,6 +413,15 @@ export default function App() {
     setProductToEditOnPOS(null);
   };
 
+  // Open Menu Management directly from Billing page
+  const handleOpenMenuManagement = () => {
+    if (!adminToken) {
+      setShowAdminLoginModal(true);
+      return;
+    }
+    setShowMenuManagementModal(true);
+  };
+
   // 4. Confirm Payment and Send Order to Backend
   const handleConfirmOrder = async (orderPayload) => {
     setIsSubmittingOrder(true);
@@ -511,6 +522,7 @@ export default function App() {
         setTableNumber={(tbl) => updateActiveBill((b) => ({ ...b, tableNumber: tbl }))}
         orderHistoryCount={orderHistory.length}
         onOpenHistory={handleOpenHistoryModal}
+        onOpenMenuManagement={handleOpenMenuManagement}
         backendStatus={backendStatus}
         isAdminLoggedIn={!!adminToken}
         adminUser={adminUser}
@@ -572,6 +584,7 @@ export default function App() {
             cartItems={activeCartItems}
             onAddToCart={handleAddToCart}
             onOpenEditProduct={handleOpenEditProductFromPOS}
+            onOpenMenuManagement={handleOpenMenuManagement}
             isLoading={isLoadingProducts}
             loadError={catalogError}
             onRetryLoad={loadBackendProducts}
@@ -676,6 +689,17 @@ export default function App() {
         onClose={() => setProductToEditOnPOS(null)}
         product={productToEditOnPOS}
         token={adminToken}
+        onProductUpdated={handleProductUpdatedFromPOS}
+      />
+
+      {/* Menu Management Modal (Directly on Billing Page) */}
+      <MenuManagementModal
+        isOpen={showMenuManagementModal}
+        onClose={() => setShowMenuManagementModal(false)}
+        products={products}
+        token={adminToken}
+        onOpenAddProduct={() => setShowAddProductModal(true)}
+        onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
         onProductUpdated={handleProductUpdatedFromPOS}
       />
 

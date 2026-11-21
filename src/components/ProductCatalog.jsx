@@ -5,6 +5,7 @@ export default function ProductCatalog({
   cartItems,
   onAddToCart,
   onOpenEditProduct,
+  onOpenMenuManagement,
   isLoading = false,
   loadError = null,
   onRetryLoad,
@@ -60,23 +61,39 @@ export default function ProductCatalog({
           ))}
         </div>
 
-        {/* Search Bar */}
-        <div className="flex w-full sm:w-auto sm:min-w-[220px] sm:max-w-xs items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 transition-all focus-within:border-blue-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-blue-600">
-          <span className="text-xs text-slate-400">🔍</span>
-          <input
-            type="text"
-            placeholder="Search food or beverage..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-transparent text-xs font-medium text-slate-900 outline-none placeholder:text-slate-400"
-          />
-          {searchQuery && (
+        {/* Right tools: Search Bar & Menu Management shortcut */}
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          {/* Search Bar */}
+          <div className="flex flex-1 sm:w-auto sm:min-w-[200px] sm:max-w-xs items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 transition-all focus-within:border-blue-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-blue-600">
+            <span className="text-xs text-slate-400">🔍</span>
+            <input
+              type="text"
+              placeholder="Search food or beverage..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-transparent text-xs font-medium text-slate-900 outline-none placeholder:text-slate-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="cursor-pointer text-xs text-slate-400 hover:text-slate-700"
+                onClick={() => setSearchQuery('')}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* Direct Menu Management Button */}
+          {onOpenMenuManagement && (
             <button
               type="button"
-              className="cursor-pointer text-xs text-slate-400 hover:text-slate-700"
-              onClick={() => setSearchQuery('')}
+              onClick={onOpenMenuManagement}
+              className="cursor-pointer shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 shadow-2xs transition-all hover:bg-blue-100 hover:border-blue-300 active:scale-95"
+              title="Add items, modify prices, and manage stock on the billing page"
             >
-              ✕
+              <span>🍰</span>
+              <span className="hidden sm:inline">Manage Menu</span>
             </button>
           )}
         </div>
