@@ -10,6 +10,7 @@ import AddProductModal from './components/AddProductModal';
 import EditProductModal from './components/EditProductModal';
 import UpdateBillItemModal from './components/UpdateBillItemModal';
 import MenuManagementModal from './components/MenuManagementModal';
+import ManagerPinModal from './components/ManagerPinModal';
 import MergeBillsModal from './components/MergeBillsModal';
 import AdminDashboard from './components/AdminDashboard';
 import { sampleProducts } from './data/sampleProducts';
@@ -66,6 +67,8 @@ export default function App() {
   const [billItemToUpdate, setBillItemToUpdate] = useState(null);
   const [productToEditOnPOS, setProductToEditOnPOS] = useState(null);
   const [showMenuManagementModal, setShowMenuManagementModal] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pendingPinAction, setPendingPinAction] = useState(null);
 
   // Current active bill object
   const activeBill = useMemo(() => {
@@ -402,7 +405,8 @@ export default function App() {
   // Updation for a menu item directly from the billing side catalog
   const handleOpenEditProductFromPOS = (product) => {
     if (!adminToken) {
-      setShowAdminLoginModal(true);
+      setPendingPinAction({ type: 'edit_product', product });
+      setShowPinModal(true);
       return;
     }
     setProductToEditOnPOS(product);
@@ -416,10 +420,27 @@ export default function App() {
   // Open Menu Management directly from Billing page
   const handleOpenMenuManagement = () => {
     if (!adminToken) {
-      setShowAdminLoginModal(true);
+      setPendingPinAction('menu_management');
+      setShowPinModal(true);
       return;
     }
     setShowMenuManagementModal(true);
+  };
+
+  // Counter Manager PIN Verification Success
+  const handlePinVerified = (token, user) => {
+    setAdminToken(token);
+    setAdminUser(user);
+    localStorage.setItem('laban_admin_token', token);
+    localStorage.setItem('laban_admin_user', JSON.stringify(user));
+    setShowPinModal(false);
+
+    if (pendingPinAction === 'menu_management') {
+      setShowMenuManagementModal(true);
+    } else if (pendingPinAction?.type === 'edit_product') {
+      setProductToEditOnPOS(pendingPinAction.product);
+    }
+    setPendingPinAction(null);
   };
 
   // 4. Confirm Payment and Send Order to Backend
@@ -664,6 +685,25 @@ export default function App() {
         isOpen={showAdminLoginModal}
         onClose={() => setShowAdminLoginModal(false)}
         onLoginSuccess={handleAdminLoginSuccess}
+      />
+
+      {/* Counter Manager 4-Digit PIN Modal */}
+      <ManagerPinModal
+        isOpen={showPinModal}
+        onClose={() => {
+          setShowPinModal(false);
+          setPendingPinAction(null);
+        }}
+        onPinVerified={handlePinVerified}
+        onSwitchToAdminLogin={() => {
+          setShowPinModal(false);
+          setShowAdminLoginModal(true);
+        }}
+        actionLabel={
+          pendingPinAction?.type === 'edit_product'
+            ? `edit ${pendingPinAction.product?.name || 'food item'}`
+            : 'open Menu Management'
+        }
       />
 
       {/* Admin Add Product Modal */}

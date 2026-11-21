@@ -132,32 +132,38 @@ export default function POSHeader({
           </button>
         )}
 
-        {/* Admin Login / Session Controls */}
+        {/* Admin / Manager Session Controls */}
         {isAdminLoggedIn ? (
           <div className="flex items-center gap-1 sm:gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 p-1">
             <span
-              className="hidden xl:inline-flex max-w-[120px] items-center gap-1 truncate rounded-lg bg-blue-100 px-2 py-1 text-[11px] font-bold text-blue-800"
-              title={adminUser?.email || 'Admin'}
+              className="hidden xl:inline-flex max-w-[130px] items-center gap-1 truncate rounded-lg bg-blue-100 px-2 py-1 text-[11px] font-bold text-blue-800"
+              title={adminUser?.name || adminUser?.email || 'Authorized'}
             >
-              👤 <span className="truncate">{adminUser?.email || 'Admin'}</span>
+              {adminUser?.email === 'counter@thelabanwala.pos' || adminUser?.name === 'Counter Manager' ? (
+                <span>🔑 Manager</span>
+              ) : (
+                <span className="truncate">👤 {adminUser?.email || 'Admin'}</span>
+              )}
             </span>
-            <button
-              type="button"
-              className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-2xs transition-all hover:bg-blue-700 active:scale-95"
-              onClick={onOpenAdminDashboard}
-              title="Open Admin Dashboard"
-            >
-              <span>📊</span>
-              <span className="hidden sm:inline">Dashboard</span>
-            </button>
+            {adminUser?.email !== 'counter@thelabanwala.pos' && (
+              <button
+                type="button"
+                className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-2xs transition-all hover:bg-blue-700 active:scale-95"
+                onClick={onOpenAdminDashboard}
+                title="Open Admin Dashboard"
+              >
+                <span>📊</span>
+                <span className="hidden sm:inline">Dashboard</span>
+              </button>
+            )}
             <button
               type="button"
               className="cursor-pointer rounded-lg bg-red-100 px-2 sm:px-2.5 py-1 text-xs font-bold text-red-700 transition-all hover:bg-red-200 active:scale-95"
               onClick={onAdminLogout}
-              title="Logout of Admin"
+              title="Lock Menu & Log Out"
             >
-              <span className="hidden sm:inline">Logout</span>
-              <span className="sm:hidden">🚪</span>
+              <span className="hidden sm:inline">Lock</span>
+              <span className="sm:hidden">🔒</span>
             </button>
           </div>
         ) : (
