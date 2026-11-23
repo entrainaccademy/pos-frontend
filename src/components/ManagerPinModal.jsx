@@ -95,7 +95,7 @@ export default function ManagerPinModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/70 p-3 backdrop-blur-xs"
       onClick={onClose}
     >
       <div

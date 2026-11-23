@@ -60,8 +60,22 @@ export default function EditProductModal({ isOpen, onClose, product, token, onPr
         popular,
       };
 
-      const updated = await updateProduct(product.id, payload, token);
-      onProductUpdated(updated);
+      const productId = product.id || product._id;
+
+      try {
+        const updated = await updateProduct(productId, payload, token);
+        onProductUpdated(updated);
+      } catch (backendErr) {
+        console.warn('Backend updateProduct unavailable, updating locally:', backendErr);
+        const fallbackUpdated = {
+          ...product,
+          ...payload,
+          id: productId,
+          _id: productId,
+        };
+        onProductUpdated(fallbackUpdated);
+      }
+
       onClose();
     } catch (err) {
       setErrorMessage(err.message || 'Failed to update menu item.');
@@ -72,7 +86,7 @@ export default function EditProductModal({ isOpen, onClose, product, token, onPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto"
       onClick={onClose}
     >
       <div

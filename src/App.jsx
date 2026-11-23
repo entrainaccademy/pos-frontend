@@ -763,14 +763,6 @@ export default function App() {
         }
       />
 
-      {/* Admin Add Product Modal */}
-      <AddProductModal
-        isOpen={showAddProductModal}
-        onClose={handleCloseAddProductModal}
-        token={activeMenuToken}
-        onProductCreated={handleProductCreatedFromPOS}
-      />
-
       {/* Update Bill Item Modal (Directly in Current Order on Billing side) */}
       <UpdateBillItemModal
         isOpen={!!billItemToUpdate}
@@ -778,15 +770,6 @@ export default function App() {
         item={billItemToUpdate}
         onSaveItem={handleUpdateCartItem}
         onRemoveItem={handleRemoveItem}
-      />
-
-      {/* Edit Menu Product Modal (Directly from Billing side Catalog) */}
-      <EditProductModal
-        isOpen={!!productToEditOnPOS}
-        onClose={handleCloseEditProductModal}
-        product={productToEditOnPOS}
-        token={activeMenuToken}
-        onProductUpdated={handleProductUpdatedFromPOS}
       />
 
       {/* Menu Management Modal (Directly on Billing Page) */}
@@ -798,6 +781,23 @@ export default function App() {
         onOpenAddProduct={() => setShowAddProductModal(true)}
         onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
         onProductUpdated={handleProductUpdatedFromPOS}
+      />
+
+      {/* Edit Menu Product Modal (Directly from Billing side Catalog or Menu Management) */}
+      <EditProductModal
+        isOpen={!!productToEditOnPOS}
+        onClose={handleCloseEditProductModal}
+        product={productToEditOnPOS}
+        token={activeMenuToken}
+        onProductUpdated={handleProductUpdatedFromPOS}
+      />
+
+      {/* Add New Product Modal (Directly from Menu Management) */}
+      <AddProductModal
+        isOpen={showAddProductModal}
+        onClose={handleCloseAddProductModal}
+        token={activeMenuToken}
+        onProductCreated={handleProductCreatedFromPOS}
       />
 
       {/* Merge Open Bills Modal */}
