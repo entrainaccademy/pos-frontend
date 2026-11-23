@@ -23,19 +23,38 @@ import {
 import './App.css';
 
 export default function App() {
-  // --- Admin Authentication State ---
+  // --- Admin Authentication State (Only for persistent email/password login) ---
   const [adminToken, setAdminToken] = useState(() => {
+    try {
+      const user = localStorage.getItem('laban_admin_user');
+      if (user) {
+        const parsed = JSON.parse(user);
+        if (parsed.email === 'counter@thelabanwala.pos') {
+          localStorage.removeItem('laban_admin_token');
+          localStorage.removeItem('laban_admin_user');
+          return null;
+        }
+      }
+    } catch {}
     return localStorage.getItem('laban_admin_token') || null;
   });
 
   const [adminUser, setAdminUser] = useState(() => {
     try {
       const user = localStorage.getItem('laban_admin_user');
-      return user ? JSON.parse(user) : null;
+      if (user) {
+        const parsed = JSON.parse(user);
+        if (parsed.email === 'counter@thelabanwala.pos') return null;
+        return parsed;
+      }
+      return null;
     } catch {
       return null;
     }
   });
+
+  // Ephemeral Manager PIN Token (Auto-locks immediately after menu update/modal close)
+  const [managerToken, setManagerToken] = useState(null);
 
   const [showAdminLoginModal, setShowAdminLoginModal] = useState(false);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
@@ -402,9 +421,12 @@ export default function App() {
     setBillItemToUpdate(null);
   };
 
+  // Active menu token: Admin token if admin logged in, or ephemeral manager PIN token
+  const activeMenuToken = adminToken || managerToken;
+
   // Updation for a menu item directly from the billing side catalog
   const handleOpenEditProductFromPOS = (product) => {
-    if (!adminToken) {
+    if (!adminToken && !managerToken) {
       setPendingPinAction({ type: 'edit_product', product });
       setShowPinModal(true);
       return;
@@ -412,14 +434,27 @@ export default function App() {
     setProductToEditOnPOS(product);
   };
 
+  // Automatic lock after menu update directly from catalog
   const handleProductUpdatedFromPOS = (updatedProd) => {
     handleProductUpdated(updatedProd);
     setProductToEditOnPOS(null);
+    // Automatic lock if not inside the full Menu Management modal
+    if (!showMenuManagementModal) {
+      setManagerToken(null);
+    }
+  };
+
+  const handleCloseEditProductModal = () => {
+    setProductToEditOnPOS(null);
+    // Automatic lock if cancelled outside Menu Management modal
+    if (!showMenuManagementModal) {
+      setManagerToken(null);
+    }
   };
 
   // Open Menu Management directly from Billing page
   const handleOpenMenuManagement = () => {
-    if (!adminToken) {
+    if (!adminToken && !managerToken) {
       setPendingPinAction('menu_management');
       setShowPinModal(true);
       return;
@@ -427,12 +462,34 @@ export default function App() {
     setShowMenuManagementModal(true);
   };
 
+  // Automatic lock when Menu Management dialog is closed
+  const handleCloseMenuManagementModal = () => {
+    setShowMenuManagementModal(false);
+    setProductToEditOnPOS(null);
+    setShowAddProductModal(false);
+    // Revoke ephemeral manager token -> now locked!
+    setManagerToken(null);
+  };
+
+  const handleProductCreatedFromPOS = (newProduct) => {
+    handleProductCreated(newProduct);
+    setShowAddProductModal(false);
+    if (!showMenuManagementModal) {
+      setManagerToken(null);
+    }
+  };
+
+  const handleCloseAddProductModal = () => {
+    setShowAddProductModal(false);
+    if (!showMenuManagementModal) {
+      setManagerToken(null);
+    }
+  };
+
   // Counter Manager PIN Verification Success
-  const handlePinVerified = (token, user) => {
-    setAdminToken(token);
-    setAdminUser(user);
-    localStorage.setItem('laban_admin_token', token);
-    localStorage.setItem('laban_admin_user', JSON.stringify(user));
+  const handlePinVerified = (token) => {
+    // Only store ephemeral manager token in memory (never in persistent localStorage)
+    setManagerToken(token);
     setShowPinModal(false);
 
     if (pendingPinAction === 'menu_management') {
@@ -709,9 +766,9 @@ export default function App() {
       {/* Admin Add Product Modal */}
       <AddProductModal
         isOpen={showAddProductModal}
-        onClose={() => setShowAddProductModal(false)}
-        token={adminToken}
-        onProductCreated={handleProductCreated}
+        onClose={handleCloseAddProductModal}
+        token={activeMenuToken}
+        onProductCreated={handleProductCreatedFromPOS}
       />
 
       {/* Update Bill Item Modal (Directly in Current Order on Billing side) */}
@@ -726,18 +783,18 @@ export default function App() {
       {/* Edit Menu Product Modal (Directly from Billing side Catalog) */}
       <EditProductModal
         isOpen={!!productToEditOnPOS}
-        onClose={() => setProductToEditOnPOS(null)}
+        onClose={handleCloseEditProductModal}
         product={productToEditOnPOS}
-        token={adminToken}
+        token={activeMenuToken}
         onProductUpdated={handleProductUpdatedFromPOS}
       />
 
       {/* Menu Management Modal (Directly on Billing Page) */}
       <MenuManagementModal
         isOpen={showMenuManagementModal}
-        onClose={() => setShowMenuManagementModal(false)}
+        onClose={handleCloseMenuManagementModal}
         products={products}
-        token={adminToken}
+        token={activeMenuToken}
         onOpenAddProduct={() => setShowAddProductModal(true)}
         onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
         onProductUpdated={handleProductUpdatedFromPOS}
