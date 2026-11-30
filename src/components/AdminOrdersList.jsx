@@ -8,7 +8,7 @@ import {
 } from '../utils/dateUtils';
 import AdminOrderDetailsModal from './AdminOrderDetailsModal';
 
-export default function AdminOrdersList({ onSelectOrderToReprint }) {
+export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
   const [orders, setOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -18,6 +18,10 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedServiceType, setSelectedServiceType] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   // Order Details Modal
   const [inspectingOrder, setInspectingOrder] = useState(null);
@@ -42,13 +46,13 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
         serviceType: selectedServiceType !== 'All' ? selectedServiceType : undefined,
         search: searchQuery.trim() || undefined,
         limit: 300,
-      });
+      }, token);
 
-      // Filter to completed/paid orders and sort newest first
       const sorted = (data || []).sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       setOrders(sorted);
+      setCurrentPage(1);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to load order history.');
     } finally {
@@ -59,6 +63,32 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
   useEffect(() => {
     loadOrders();
   }, [selectedDate, selectedStatus, selectedServiceType]);
+
+  // Real-time synchronization
+  useEffect(() => {
+    const handleSync = () => loadOrders();
+    const handleStorage = (e) => {
+      if (e.key === 'laban_last_order_timestamp') loadOrders();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') loadOrders();
+    };
+
+    window.addEventListener('laban_order_created', handleSync);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    const pollTimer = setInterval(loadOrders, 6000);
+
+    return () => {
+      window.removeEventListener('laban_order_created', handleSync);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(pollTimer);
+    };
+  }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -72,27 +102,23 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
     setSearchQuery('');
   };
 
-  const handleSetToday = () => {
-    setSelectedDate(getKolkataTodayString());
-  };
-
-  const handleSetYesterday = () => {
-    setSelectedDate(getKolkataYesterdayString());
-  };
-
   const totalFilteredSales = orders.reduce(
     (sum, ord) => sum + (Number(ord.total) || 0),
     0
   );
 
+  // Pagination
+  const totalPages = Math.ceil(orders.length / pageSize) || 1;
+  const paginatedOrders = orders.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
   return (
-    <div className="flex flex-col gap-6 text-[#2C1810]">
+    <div className="flex flex-col gap-4 text-slate-800 select-none">
       {/* Header Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div>
-          <h2 className="text-lg font-black text-[#2C1810]">All Orders &amp; Audit Log</h2>
-          <p className="text-xs font-semibold text-[#7A6455]">
-            Historical audit log of customer transactions in Indian Standard Time (Asia/Kolkata)
+          <h2 className="text-xl font-bold text-slate-900 tracking-tight">Order Records</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Audit history of completed customer transactions in Indian Standard Time (IST)
           </p>
         </div>
 
@@ -100,60 +126,61 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
           type="button"
           onClick={loadOrders}
           disabled={isLoading}
-          className="cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#EADBCE] bg-white px-4 py-2 text-xs font-bold text-[#7A6455] shadow-2xs transition-all hover:bg-[#F7EFE6] hover:text-[#2C1810] active:scale-95 disabled:opacity-50 w-full sm:w-auto"
+          className="cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors disabled:opacity-50"
         >
-          <span className={isLoading ? 'animate-spin' : ''}>🔄</span>
-          <span>Refresh Orders</span>
+          <svg className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-orange-500' : 'text-slate-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Refresh</span>
         </button>
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-col gap-3.5 rounded-3xl border border-[#EADBCE] bg-white p-4 sm:p-5 shadow-xs">
+      <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Search Form */}
-          <form onSubmit={handleSearchSubmit} className="relative w-full sm:min-w-[260px] sm:flex-1">
-            <span className="absolute left-3.5 top-2.5 text-xs text-[#7A6455]">🔍</span>
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-[240px] max-w-md">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by Order # (e.g. LBN-1001) or Token..."
-              className="w-full rounded-2xl border border-[#EADBCE] bg-[#FAF7F2] py-2 pl-9 pr-16 text-xs font-bold text-[#2C1810] outline-none focus:border-[#C68B59] focus:bg-white"
+              placeholder="Search by Order # or Token..."
+              className="h-8 w-full rounded-md border border-slate-300 bg-slate-50 px-3 pr-16 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-orange-500 focus:bg-white"
             />
             <button
               type="submit"
-              className="absolute right-1.5 top-1.5 cursor-pointer rounded-xl bg-[#C68B59] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#B37947]"
+              className="absolute right-1 top-1 h-6 cursor-pointer rounded bg-slate-900 px-2.5 text-[11px] font-medium text-white hover:bg-slate-800"
             >
               Search
             </button>
           </form>
 
           {/* Date Picker & Presets */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="flex-1 sm:flex-none rounded-xl border border-[#EADBCE] bg-[#FAF7F2] px-3 py-1.5 text-xs font-bold text-[#2C1810] outline-none focus:border-[#C68B59]"
+              className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 outline-none focus:border-orange-500"
             />
             <button
               type="button"
-              onClick={handleSetToday}
-              className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+              onClick={() => setSelectedDate(getKolkataTodayString())}
+              className={`h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors ${
                 selectedDate === getKolkataTodayString()
-                  ? 'bg-[#C68B59] text-white shadow-2xs'
-                  : 'border border-[#EADBCE] bg-[#FAF7F2] text-[#7A6455] hover:bg-[#F7EFE6]'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               Today
             </button>
             <button
               type="button"
-              onClick={handleSetYesterday}
-              className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+              onClick={() => setSelectedDate(getKolkataYesterdayString())}
+              className={`h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors ${
                 selectedDate === getKolkataYesterdayString()
-                  ? 'bg-[#C68B59] text-white shadow-2xs'
-                  : 'border border-[#EADBCE] bg-[#FAF7F2] text-[#7A6455] hover:bg-[#F7EFE6]'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               Yesterday
@@ -162,7 +189,7 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
               <button
                 type="button"
                 onClick={() => setSelectedDate('')}
-                className="cursor-pointer text-xs font-bold text-[#A2622F] hover:underline"
+                className="cursor-pointer text-xs font-medium text-orange-600 hover:underline"
               >
                 Clear Date
               </button>
@@ -171,15 +198,14 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
         </div>
 
         {/* Status & Dining Mode Selectors */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F0EAE1] pt-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-3">
-            {/* Status Selector */}
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-[#7A6455]">Status:</span>
+              <span className="font-medium text-slate-500">Status:</span>
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
-                className="cursor-pointer rounded-xl border border-[#EADBCE] bg-[#FAF7F2] px-2.5 py-1 text-xs font-bold text-[#2C1810] outline-none"
+                className="h-7 cursor-pointer rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 outline-none"
               >
                 <option value="All">All Statuses</option>
                 <option value="PAID">PAID</option>
@@ -187,17 +213,16 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
               </select>
             </div>
 
-            {/* Service Type Selector */}
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-[#7A6455]">Mode:</span>
+              <span className="font-medium text-slate-500">Service:</span>
               <select
                 value={selectedServiceType}
                 onChange={(e) => setSelectedServiceType(e.target.value)}
-                className="cursor-pointer rounded-xl border border-[#EADBCE] bg-[#FAF7F2] px-2.5 py-1 text-xs font-bold text-[#2C1810] outline-none"
+                className="h-7 cursor-pointer rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 outline-none"
               >
                 <option value="All">All Dining Modes</option>
-                <option value="Takeaway">🛍️ Takeaway</option>
-                <option value="Dine in">🍽️ Dine In</option>
+                <option value="Takeaway">Takeaway</option>
+                <option value="Dine in">Dine In</option>
               </select>
             </div>
 
@@ -205,21 +230,20 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="cursor-pointer font-bold text-[#A2622F] hover:underline"
+                className="cursor-pointer text-xs font-medium text-orange-600 hover:underline"
               >
-                Reset All Filters
+                Reset Filters
               </button>
             )}
           </div>
 
-          {/* Quick Metrics */}
-          <div className="flex items-center gap-3 font-bold text-[#7A6455]">
+          <div className="flex items-center gap-3 text-xs text-slate-500">
             <span>
-              Orders: <strong className="text-[#2C1810]">{orders.length}</strong>
+              Orders: <strong className="text-slate-900">{orders.length}</strong>
             </span>
             <span>•</span>
             <span>
-              Filtered Sales: <strong className="text-[#A2622F]">₹{totalFilteredSales.toLocaleString('en-IN')}</strong>
+              Total Sales: <strong className="text-slate-900 font-mono">₹{totalFilteredSales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
             </span>
           </div>
         </div>
@@ -227,8 +251,8 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
 
       {/* Error State */}
       {errorMessage && (
-        <div className="flex items-center justify-between rounded-2xl border border-red-200 bg-red-50 p-4 text-xs font-bold text-red-800">
-          <span>⚠️ {errorMessage}</span>
+        <div className="flex items-center justify-between rounded-md border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+          <span>{errorMessage}</span>
           <button type="button" onClick={loadOrders} className="cursor-pointer underline">
             Retry
           </button>
@@ -236,141 +260,142 @@ export default function AdminOrdersList({ onSelectOrderToReprint }) {
       )}
 
       {/* Orders Table Container */}
-      <div className="rounded-3xl border border-[#EADBCE] bg-white shadow-xs overflow-hidden">
+      <div className="rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden">
         {isLoading ? (
-          <div className="flex h-64 items-center justify-center">
-            <div className="flex flex-col items-center gap-2">
-              <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#C68B59] border-t-transparent" />
-              <p className="text-xs font-bold text-[#7A6455]">Loading orders...</p>
-            </div>
+          <div className="flex h-48 items-center justify-center text-xs text-slate-400 font-medium">
+            Loading order records...
           </div>
         ) : orders.length === 0 ? (
-          <div className="flex flex-col items-center justify-center p-14 text-center">
-            <span className="text-4xl mb-2">🔍</span>
-            <h3 className="text-sm font-black text-[#2C1810]">No orders match your filter criteria</h3>
-            <p className="mt-1 text-xs font-medium text-[#7A6455]">
-              Try selecting a different date range or resetting search query.
+          <div className="flex flex-col items-center justify-center py-12 text-center text-slate-400">
+            <h3 className="text-sm font-semibold text-slate-700">No orders match your filter criteria</h3>
+            <p className="mt-1 text-xs">
+              Try selecting a different date range or clearing the search query.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-[#EADBCE] bg-[#F7EFE6]/70 text-[11px] font-black uppercase tracking-wider text-[#7A6455]">
-                  <th className="py-3 px-4">Order # &amp; Token</th>
-                  <th className="py-3 px-4">Date &amp; Time (IST)</th>
-                  <th className="py-3 px-4">Dining Mode</th>
-                  <th className="py-3 px-4">Payment</th>
-                  <th className="py-3 px-4">Items Summary</th>
-                  <th className="py-3 px-4 text-right">Total Bill</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-2.5 px-3">Order ID</th>
+                  <th className="py-2.5 px-3">Date &amp; Time</th>
+                  <th className="py-2.5 px-3">Token</th>
+                  <th className="py-2.5 px-3">Service</th>
+                  <th className="py-2.5 px-3">Payment</th>
+                  <th className="py-2.5 px-3">Items Summary</th>
+                  <th className="py-2.5 px-3 text-right">Total</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F0EAE1]">
-                {orders.map((ord) => (
-                  <tr key={ord.id || ord._id} className="transition-colors hover:bg-[#FAF7F2]">
-                    {/* Order # and Token */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="font-black text-[#2C1810]">{ord.orderNumber}</div>
-                      <div className="text-[11px] font-bold text-[#A2622F]">{ord.pickupToken}</div>
-                    </td>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedOrders.map((ord) => {
+                  const isPaid = (ord.paymentStatus || ord.orderStatus) === 'PAID' || ord.orderStatus === 'CONFIRMED';
+                  return (
+                    <tr key={ord.id || ord._id} className="transition-colors hover:bg-slate-50/80">
+                      <td className="py-2.5 px-3 font-mono font-medium text-slate-900 whitespace-nowrap">
+                        {ord.orderNumber}
+                      </td>
 
-                    {/* Date and Time */}
-                    <td className="py-3.5 px-4 text-[#7A6455] whitespace-nowrap">
-                      <div className="font-bold text-[#2C1810]">
+                      <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
                         {formatKolkataDateTime(ord.createdAt)}
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Dining Mode */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span
-                        className={`inline-block rounded-md px-2.5 py-0.5 text-[11px] font-bold ${
-                          ord.serviceType === 'Dine in'
-                            ? 'bg-amber-100 text-amber-900'
-                            : 'bg-blue-100 text-blue-900'
-                        }`}
-                      >
-                        {ord.serviceType === 'Dine in'
-                          ? `🍽️ Dine In (${ord.tableNumber || 'Table'})`
-                          : '🛍️ Takeaway'}
-                      </span>
-                    </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded text-[11px] font-medium">
+                          {ord.pickupToken || '—'}
+                        </span>
+                      </td>
 
-                    {/* Payment Method */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <span className="font-bold text-[#2C1810]">{ord.paymentMethod}</span>
-                      {ord.paymentMethod === 'Cash' && ord.changeDue > 0 && (
-                        <div className="text-[10px] text-[#7A6455]">Change: ₹{ord.changeDue}</div>
-                      )}
-                    </td>
+                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                        {ord.serviceType === 'Dine in' ? `Dine In (${ord.tableNumber || 'Table'})` : 'Takeaway'}
+                      </td>
 
-                    {/* Items */}
-                    <td className="py-3.5 px-4">
-                      <div className="max-w-[200px] truncate font-bold text-[#2C1810]">
-                        {(ord.items || [])
-                          .map((i) => `${i.quantity}x ${i.name}`)
-                          .join(', ')}
-                      </div>
-                      <div className="text-[10px] text-[#7A6455]">
-                        {(ord.items || []).reduce((acc, i) => acc + (i.quantity || 1), 0)} items total
-                      </div>
-                    </td>
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                        {ord.paymentMethod || 'Cash'}
+                      </td>
 
-                    {/* Total */}
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <div className="text-sm font-black text-[#2C1810]">₹{ord.total}</div>
-                      {ord.discount > 0 && (
-                        <div className="text-[10px] font-bold text-emerald-700">
-                          -₹{ord.discount} off
+                      <td className="py-2.5 px-3">
+                        <div className="max-w-[220px] truncate text-slate-700">
+                          {(ord.items || [])
+                            .map((i) => `${i.quantity}x ${i.name}`)
+                            .join(', ')}
                         </div>
-                      )}
-                    </td>
+                      </td>
 
-                    {/* Status */}
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-black text-emerald-800 border border-emerald-200">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                        {ord.orderStatus || ord.paymentStatus || 'PAID'}
-                      </span>
-                    </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                        ₹{(Number(ord.total) || 0).toFixed(2)}
+                      </td>
 
-                    {/* Action */}
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
+                          isPaid
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}>
+                          {ord.orderStatus || ord.paymentStatus || 'PAID'}
+                        </span>
+                      </td>
+
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setInspectingOrder(ord)}
-                          className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-[#EADBCE] bg-white px-2.5 py-1 text-xs font-bold text-[#7A6455] hover:border-[#C68B59] hover:text-[#2C1810] active:scale-95 shadow-2xs transition-all"
+                          className="cursor-pointer px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors"
                         >
-                          <span>👁️</span>
-                          <span>Details</span>
+                          View Details
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onSelectOrderToReprint(ord)}
-                          className="cursor-pointer inline-flex items-center gap-1 rounded-xl bg-[#F7EFE6] border border-[#EADBCE] px-2.5 py-1 text-xs font-bold text-[#A2622F] hover:bg-[#C68B59] hover:text-white active:scale-95 shadow-2xs transition-all"
-                        >
-                          <span>🖨️</span>
-                          <span>KOT</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-200 px-4 py-2.5 bg-slate-50 text-xs">
+                <span className="text-slate-500">
+                  Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, orders.length)} of {orders.length} orders
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="cursor-pointer px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 text-slate-600 font-medium">
+                    {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="cursor-pointer px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Order Details Modal */}
+      {/* Order Details Modal for inspecting / reprinting KOT */}
       <AdminOrderDetailsModal
         order={inspectingOrder}
-        isOpen={!!inspectingOrder}
+        isOpen={Boolean(inspectingOrder)}
         onClose={() => setInspectingOrder(null)}
-        onReprintKOT={onSelectOrderToReprint}
+        onReprintKOT={(ord) => {
+          setInspectingOrder(null);
+          if (onSelectOrderToReprint) {
+            onSelectOrderToReprint(ord);
+          }
+        }}
       />
     </div>
   );

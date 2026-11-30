@@ -1,24 +1,29 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
+import { getProductImageUrl } from '../utils/productImages';
 
 export default function OrderSummary({
-  cartItems,
+  cartItems = [],
   onUpdateQuantity,
   onRemoveItem,
   onOpenEditItem,
   onClearCart,
-  serviceType,
-  tableNumber,
+  serviceType = 'Takeaway',
+  setServiceType,
+  tableNumber = 'T-1',
+  setTableNumber,
   onConfirmOrder,
   isSubmittingOrder = false,
   orderError = null,
   onClearError,
   onBackToMenu,
+  settings = {},
 }) {
   const [discountType, setDiscountType] = useState('percent');
   const [discountValue, setDiscountValue] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [cashTendered, setCashTendered] = useState('');
   const [kitchenNotes, setKitchenNotes] = useState('');
+  const [isPaymentStep, setIsPaymentStep] = useState(false);
 
   // Calculations
   const subtotal = cartItems.reduce(
@@ -35,9 +40,25 @@ export default function OrderSummary({
   discountAmount = Math.min(discountAmount, subtotal);
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
-  const taxRate = 0.05;
-  const taxAmount = taxableAmount * taxRate;
-  const grandTotal = Math.round(taxableAmount + taxAmount);
+
+  // Dynamic GST calculation from store settings
+  const gstEnabled = settings.gstEnabled !== false;
+  const gstRate = Number(settings.gstRate ?? 5);
+  const taxPricingType = settings.taxPricingType || 'exclusive';
+
+  let taxAmount = 0;
+  let grandTotal = taxableAmount;
+
+  if (gstEnabled && gstRate > 0) {
+    if (taxPricingType === 'inclusive') {
+      const baseAmount = taxableAmount / (1 + gstRate / 100);
+      taxAmount = Math.round((taxableAmount - baseAmount) * 100) / 100;
+      grandTotal = Math.round(taxableAmount);
+    } else {
+      taxAmount = Math.round(taxableAmount * (gstRate / 100) * 100) / 100;
+      grandTotal = Math.round(taxableAmount + taxAmount);
+    }
+  }
 
   // Cash change calculation
   const tenderedNum = Number(cashTendered) || 0;
@@ -73,7 +94,9 @@ export default function OrderSummary({
       discount: discountAmount,
       discountPercent: discountType === 'percent' ? Number(discountValue) : 0,
       tax: taxAmount,
-      taxRate: 5,
+      taxRate: gstEnabled ? gstRate : 0,
+      taxPricingType,
+      gstEnabled,
       total: grandTotal,
       paymentMethod,
       cashTendered: paymentMethod === 'Cash' ? tenderedNum : null,
@@ -85,317 +108,421 @@ export default function OrderSummary({
   const totalItemCount = cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
 
   return (
-    <aside className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xs lg:sticky lg:top-[72px] lg:h-[calc(100vh-90px)] min-h-[500px]">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 p-4 sm:px-5 sm:py-3.5">
-        <div className="flex items-center gap-2.5">
-          {onBackToMenu && (
+    <aside className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex flex-col justify-between sticky top-4 lg:h-[calc(100vh-2rem)] select-none">
+      {/* Top Section: Header & Dining Mode Controls */}
+      <div>
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            {onBackToMenu && (
+              <button
+                type="button"
+                onClick={onBackToMenu}
+                className="lg:hidden cursor-pointer flex h-8 w-8 items-center justify-center rounded-xl bg-slate-50 text-slate-700 hover:bg-slate-100 active:scale-95 text-xs font-bold"
+                title="Return to Menu Catalog"
+              >
+                ←
+              </button>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Current Order
+                </h2>
+                {totalItemCount > 0 && (
+                  <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-black text-orange-600">
+                    {totalItemCount}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {cartItems.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearCart}
+                disabled={isSubmittingOrder}
+                className="text-xs font-bold text-slate-400 hover:text-red-600 transition-colors cursor-pointer px-2 py-1 rounded-lg hover:bg-red-50"
+                title="Clear order"
+              >
+                Clear
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onBackToMenu}
-              className="lg:hidden cursor-pointer flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 hover:bg-slate-100 active:scale-95"
-              title="Return to Menu Catalog"
+              className="w-8 h-8 rounded-xl bg-slate-50 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+              title="Order Settings"
             >
-              ←
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
             </button>
-          )}
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-extrabold text-slate-900">Current Order</h2>
-              {totalItemCount > 0 && (
-                <span className="rounded-full bg-blue-100 px-2 py-0.2 text-[10px] font-black text-blue-800">
-                  {totalItemCount} items
-                </span>
-              )}
-            </div>
-            <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700 mt-0.5">
-              {serviceType === 'Takeaway' ? '🛍️ Takeaway' : `🍽️ Dine In (${tableNumber})`}
-            </span>
           </div>
         </div>
 
-        {cartItems.length > 0 && (
-          <button
-            type="button"
-            className="cursor-pointer text-xs font-bold text-red-600 hover:text-red-700 hover:underline disabled:opacity-50"
-            onClick={onClearCart}
-            disabled={isSubmittingOrder}
-            title="Clear all items in cart"
-          >
-            Clear All
-          </button>
-        )}
+        {/* Compact Dining Mode & Table Selector */}
+        <div className="mt-3 flex items-center justify-between gap-2 bg-slate-50 p-1.5 rounded-2xl">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setServiceType && setServiceType('Dine in')}
+              className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                serviceType === 'Dine in'
+                  ? 'bg-white text-orange-600 shadow-2xs font-extrabold'
+                  : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              🍽️ Dine In
+            </button>
+            <button
+              type="button"
+              onClick={() => setServiceType && setServiceType('Takeaway')}
+              className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                serviceType === 'Takeaway'
+                  ? 'bg-white text-orange-600 shadow-2xs font-extrabold'
+                  : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              🛍️ Takeaway
+            </button>
+          </div>
+
+          {serviceType === 'Dine in' && setTableNumber && (
+            <div className="flex items-center gap-1 pr-1">
+              <span className="text-[11px] font-bold text-slate-400">Table:</span>
+              <select
+                value={tableNumber}
+                onChange={(e) => setTableNumber(e.target.value)}
+                className="bg-white border border-slate-200 text-xs font-bold text-slate-800 rounded-lg px-2 py-1 outline-none focus:border-orange-500 cursor-pointer"
+              >
+                {Array.from({ length: 12 }, (_, i) => `T-${i + 1}`).map((tbl) => (
+                  <option key={tbl} value={tbl}>
+                    {tbl}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Cart Items List */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-2.5 max-h-[420px] lg:max-h-none">
-        {cartItems.length === 0 ? (
-          <div className="flex h-full min-h-[160px] flex-col items-center justify-center py-12 text-center text-slate-400">
-            <span className="text-4xl">🛒</span>
-            <p className="mt-2 text-sm font-bold text-slate-700">Order is empty</p>
-            <p className="text-xs text-slate-400">
-              Tap any item in the menu catalog to add it to this bill.
-            </p>
-          </div>
-        ) : (
-          cartItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition-colors hover:bg-slate-50"
-            >
-              {/* Info */}
-              <div
-                className={`min-w-0 flex-1 ${onOpenEditItem ? 'cursor-pointer group/item' : ''}`}
-                onClick={() => onOpenEditItem && onOpenEditItem(item)}
-                title="Click to update quantity, price, or add notes"
+      {/* Item List or Payment Flow */}
+      <div className="flex-1 overflow-y-auto py-3 space-y-3 my-2 scrollbar-none max-h-[380px] lg:max-h-none">
+        {isPaymentStep ? (
+          /* Payment Mode Screen */
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Choose Payment Method
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsPaymentStep(false)}
+                className="text-xs font-bold text-orange-500 hover:underline cursor-pointer"
               >
-                <div className="truncate text-xs font-bold text-slate-900 group-hover/item:text-blue-600 transition-colors">
-                  {item.name}
+                ← Back to Items
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'UPI', label: 'UPI QR', icon: '📱' },
+                { id: 'Cash', label: 'Cash', icon: '💵' },
+                { id: 'Card', label: 'Card POS', icon: '💳' },
+              ].map((pm) => (
+                <button
+                  key={pm.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(pm.id)}
+                  className={`cursor-pointer flex flex-col items-center justify-center rounded-2xl border p-3 text-xs font-bold transition-all active:scale-95 ${
+                    paymentMethod === pm.id
+                      ? 'border-orange-500 bg-orange-50/50 text-orange-600 ring-1 ring-orange-500 shadow-2xs'
+                      : 'border-slate-100 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="text-xl mb-1">{pm.icon}</span>
+                  <span>{pm.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* UPI QR Details */}
+            {paymentMethod === 'UPI' && (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs flex items-center justify-between">
+                <div>
+                  <p className="font-bold text-slate-800">Counter QR Ready</p>
+                  <p className="text-[11px] text-slate-400">Scan via GPay, PhonePe, Paytm</p>
                 </div>
-                <div className="text-[11px] font-medium text-slate-500">
-                  ₹{item.price} each
+                <code className="rounded-lg bg-white border border-slate-200 px-2 py-1 font-bold text-orange-600 shadow-2xs">
+                  nexpos@upi
+                </code>
+              </div>
+            )}
+
+            {/* Card POS Details */}
+            {paymentMethod === 'Card' && (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-3 text-xs flex items-center justify-between">
+                <div>
+                  <p className="font-bold text-slate-800">EDC Terminal Ready</p>
+                  <p className="text-[11px] text-slate-400">Tap, chip or swipe</p>
                 </div>
-                {item.notes && (
-                  <div className="mt-0.5 inline-block max-w-full truncate rounded bg-amber-100/80 px-1.5 py-0.2 text-[10px] font-bold text-amber-800">
-                    📝 {item.notes}
+                <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg">
+                  Connected
+                </span>
+              </div>
+            )}
+
+            {/* Cash Details: Tendered & Change */}
+            {paymentMethod === 'Cash' && (
+              <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between font-bold text-slate-700">
+                  <label htmlFor="tender-input">Cash Tendered:</label>
+                  <div className="flex items-center rounded-xl border border-slate-200 bg-white px-2.5 py-1 shadow-2xs">
+                    <span className="text-slate-400 mr-1">₹</span>
+                    <input
+                      id="tender-input"
+                      type="number"
+                      min="0"
+                      placeholder={String(grandTotal)}
+                      value={cashTendered}
+                      onChange={(e) => setCashTendered(e.target.value)}
+                      className="w-20 text-right font-black text-slate-900 outline-none bg-transparent"
+                    />
+                  </div>
+                </div>
+
+                {/* Fast Cash Presets */}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCashTendered(String(grandTotal))}
+                    className="cursor-pointer rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    Exact (₹{grandTotal})
+                  </button>
+                  {[200, 500, 1000].map(
+                    (amt) =>
+                      grandTotal <= amt && (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setCashTendered(String(amt))}
+                          className="cursor-pointer rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          ₹{amt}
+                        </button>
+                      )
+                  )}
+                </div>
+
+                {tenderedNum > 0 && (
+                  <div className="flex items-center justify-between border-t border-slate-200 pt-2 font-bold">
+                    <span>Change Due:</span>
+                    <span className={isCashInsufficient ? 'text-red-600' : 'text-emerald-600 text-sm font-black'}>
+                      {isCashInsufficient ? `Short by ₹${grandTotal - tenderedNum}` : `₹${changeDue}`}
+                    </span>
                   </div>
                 )}
               </div>
+            )}
+          </div>
+        ) : cartItems.length === 0 ? (
+          <div className="flex h-full min-h-[180px] flex-col items-center justify-center text-center text-slate-300">
+            <svg className="w-12 h-12 text-slate-200 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+            </svg>
+            <p className="text-sm font-bold text-slate-600">No items in order</p>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Select products from catalog to add
+            </p>
+          </div>
+        ) : (
+          cartItems.map((item) => {
+            const pId = item.id || item._id;
+            const itemPhoto = getProductImageUrl(item);
 
-              {/* Stepper Controls */}
-              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-2xs">
-                <button
-                  type="button"
-                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-base font-black text-slate-600 hover:bg-slate-100 active:scale-95"
-                  onClick={() => onUpdateQuantity(item.id, item.quantity - 1)}
-                  disabled={isSubmittingOrder}
-                  title="Decrease quantity"
-                >
-                  -
-                </button>
-                <span className="min-w-[24px] text-center text-xs font-black text-slate-900">
-                  {item.quantity}
-                </span>
-                <button
-                  type="button"
-                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-base font-black text-slate-600 hover:bg-slate-100 active:scale-95"
-                  onClick={() => onUpdateQuantity(item.id, item.quantity + 1)}
-                  disabled={isSubmittingOrder}
-                  title="Increase quantity"
-                >
-                  +
-                </button>
-              </div>
-
-              {/* Total, Edit & Delete */}
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <div className="min-w-[44px] text-right text-xs font-black text-slate-900">
-                  ₹{item.price * item.quantity}
+            return (
+              <div
+                key={pId}
+                className="flex items-center justify-between gap-3 group/row transition-all"
+              >
+                {/* Product Thumbnail matching screenshot */}
+                <div className="w-14 h-14 rounded-2xl overflow-hidden shrink-0 bg-slate-100 border border-slate-100">
+                  <img
+                    src={itemPhoto}
+                    alt={item.name}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
-                {onOpenEditItem && (
+
+                {/* Details */}
+                <div
+                  className={`min-w-0 flex-1 ${onOpenEditItem ? 'cursor-pointer' : ''}`}
+                  onClick={() => onOpenEditItem && onOpenEditItem(item)}
+                  title="Click to edit notes / price"
+                >
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate hover:text-orange-500 transition-colors">
+                    {item.name}
+                  </h4>
+                  <div className="text-xs font-semibold text-slate-400 mt-0.5">
+                    ₹{item.price}
+                  </div>
+                  {item.notes && (
+                    <span className="inline-block mt-0.5 max-w-full truncate rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-bold text-amber-700">
+                      📝 {item.notes}
+                    </span>
+                  )}
+                </div>
+
+                {/* Orange Stepper matching screenshot */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    className="cursor-pointer flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-xs text-slate-500 hover:border-blue-500 hover:text-blue-600 hover:bg-blue-50 transition-all active:scale-95 shadow-2xs"
-                    onClick={() => onOpenEditItem(item)}
-                    title="Update item (quantity, price, notes)"
+                    onClick={() => onUpdateQuantity(pId, item.quantity - 1)}
+                    disabled={isSubmittingOrder}
+                    className="w-6 h-6 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-xs hover:bg-orange-600 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                    title="Decrease"
                   >
-                    ✏️
+                    −
                   </button>
-                )}
+                  <span className="text-xs font-bold text-slate-900 min-w-[18px] text-center">
+                    {item.quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateQuantity(pId, item.quantity + 1)}
+                    disabled={isSubmittingOrder}
+                    className="w-6 h-6 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-xs hover:bg-orange-600 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                    title="Increase"
+                  >
+                    +
+                  </button>
+                </div>
+
+                {/* Remove button */}
                 <button
                   type="button"
-                  className="cursor-pointer flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all"
-                  onClick={() => onRemoveItem(item.id)}
+                  onClick={() => onRemoveItem(pId)}
                   disabled={isSubmittingOrder}
+                  className="w-6 h-6 rounded-lg text-slate-300 hover:text-red-500 hover:bg-red-50 flex items-center justify-center transition-colors cursor-pointer text-xs"
                   title="Remove item"
                 >
                   ✕
                 </button>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {/* Bill Calculation & Payment Footer */}
-      <div className="border-t border-slate-200 bg-slate-50/60 p-4 space-y-3">
-        {/* Kitchen Notes Input */}
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Special kitchen notes (e.g. less sugar, extra hot)..."
-            value={kitchenNotes}
-            onChange={(e) => setKitchenNotes(e.target.value)}
-            disabled={isSubmittingOrder}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-600"
-          />
-        </div>
-
-        {/* Discount Selector */}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-bold text-slate-600">Discount:</span>
-          <div className="flex items-center gap-1">
-            {[0, 5, 10, 15].map((pct) => (
-              <button
-                key={pct}
-                type="button"
-                onClick={() => handleApplyPresetDiscount(pct)}
-                className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
-                  discountType === 'percent' && Number(discountValue) === pct
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {pct === 0 ? 'None' : `${pct}%`}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Pricing Subtotal, Tax, Total */}
-        <div className="space-y-1.5 border-t border-slate-200 pt-2.5 text-xs">
-          <div className="flex justify-between text-slate-600 font-medium">
-            <span>Subtotal:</span>
-            <span>₹{subtotal}</span>
-          </div>
-
-          {discountAmount > 0 && (
-            <div className="flex justify-between text-emerald-600 font-bold">
-              <span>Discount ({discountType === 'percent' ? `${discountValue}%` : 'Flat'}):</span>
-              <span>-₹{Math.round(discountAmount)}</span>
-            </div>
-          )}
-
-          <div className="flex justify-between text-slate-600 font-medium">
-            <span>GST (5%):</span>
-            <span>₹{taxAmount.toFixed(1)}</span>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
-            <span>Total Payable:</span>
-            <span className="text-xl text-blue-700">₹{grandTotal}</span>
-          </div>
-        </div>
-
-        {/* Payment Method Selector */}
-        <div className="space-y-2">
-          <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Payment Mode:
-          </span>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'UPI', label: 'UPI QR', icon: '📱' },
-              { id: 'Cash', label: 'Cash', icon: '💵' },
-              { id: 'Card', label: 'Card POS', icon: '💳' },
-            ].map((pm) => (
-              <button
-                key={pm.id}
-                type="button"
-                onClick={() => setPaymentMethod(pm.id)}
-                className={`cursor-pointer flex flex-col items-center justify-center rounded-xl border p-2 text-xs font-bold transition-all active:scale-95 ${
-                  paymentMethod === pm.id
-                    ? 'border-blue-600 bg-blue-50 text-blue-700 ring-1 ring-blue-600 shadow-2xs'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <span className="text-base">{pm.icon}</span>
-                <span>{pm.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Cash Details: Tendered & Change */}
-          {paymentMethod === 'Cash' && (
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between font-bold text-slate-700">
-                <label htmlFor="tender-input">Cash Tendered:</label>
-                <div className="flex items-center rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1">
-                  <span className="text-slate-400 mr-1">₹</span>
-                  <input
-                    id="tender-input"
-                    type="number"
-                    min="0"
-                    placeholder={String(grandTotal)}
-                    value={cashTendered}
-                    onChange={(e) => setCashTendered(e.target.value)}
-                    className="w-20 text-right font-black text-slate-900 outline-none bg-transparent"
-                  />
-                </div>
-              </div>
-
-              {/* Fast presets */}
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCashTendered(String(grandTotal))}
-                  className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  Exact (₹{grandTotal})
-                </button>
-                {[200, 500, 1000].map(
-                  (amt) =>
-                    grandTotal <= amt && (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setCashTendered(String(amt))}
-                        className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                      >
-                        ₹{amt}
-                      </button>
-                    )
-                )}
-              </div>
-
-              {tenderedNum > 0 && (
-                <div className="flex items-center justify-between border-t border-slate-100 pt-2 font-bold">
-                  <span>Change Due:</span>
-                  <span className={isCashInsufficient ? 'text-red-600' : 'text-emerald-600 text-sm font-black'}>
-                    {isCashInsufficient ? `Short by ₹${grandTotal - tenderedNum}` : `₹${changeDue}`}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {paymentMethod === 'UPI' && (
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs flex items-center justify-between">
-              <span className="font-semibold text-slate-700">Counter QR Ready</span>
-              <code className="rounded bg-slate-100 px-2 py-0.5 font-bold text-blue-700">
-                labanpos@upi
-              </code>
-            </div>
-          )}
-
-          {paymentMethod === 'Card' && (
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs flex items-center justify-between">
-              <span className="font-semibold text-slate-700">POS Terminal Ready</span>
-              <span className="text-[11px] text-slate-500 font-medium">Tap / Chip / Swipe</span>
-            </div>
-          )}
-        </div>
-
-        {/* Error notification */}
-        {orderError && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
-            <span className="font-bold">⚠️ {orderError}</span>
+      {/* Bottom Section: Totals & Continue to Payment Button */}
+      <div className="pt-3 border-t border-slate-100 space-y-3">
+        {/* Kitchen Notes */}
+        {!isPaymentStep && (
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Special kitchen notes..."
+              value={kitchenNotes}
+              onChange={(e) => setKitchenNotes(e.target.value)}
+              disabled={isSubmittingOrder}
+              className="w-full rounded-2xl bg-slate-50 border border-slate-100 px-3.5 py-2 text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 focus:bg-white focus:border-orange-500"
+            />
           </div>
         )}
 
-        {/* Big Checkout & Print KOT Button */}
-        <button
-          type="button"
-          disabled={cartItems.length === 0 || isCashInsufficient || isSubmittingOrder}
-          onClick={handleCheckout}
-          className="w-full cursor-pointer flex flex-col items-center justify-center rounded-xl bg-emerald-600 py-3 text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 active:scale-98 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
-        >
-          <span className="text-sm font-black tracking-wide">
-            {isSubmittingOrder ? 'Recording Order...' : 'Confirm Payment & Print KOT'}
+        {/* Pricing Breakdown matching screenshot */}
+        <div className="space-y-1.5 text-xs text-slate-500">
+          <div className="flex justify-between">
+            <span>Subtotal</span>
+            <span className="font-bold text-slate-800">₹{subtotal.toFixed(2)}</span>
+          </div>
+
+          <div className="flex justify-between items-center">
+            <span>Discount sales</span>
+            <div className="flex items-center gap-1.5">
+              {discountAmount > 0 && (
+                <span className="font-bold text-emerald-600">
+                  -₹{discountAmount.toFixed(2)}
+                </span>
+              )}
+              {/* Discount preset chips */}
+              <div className="flex items-center gap-1">
+                {[0, 5, 10].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => handleApplyPresetDiscount(pct)}
+                    className={`cursor-pointer rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-all ${
+                      discountType === 'percent' && Number(discountValue) === pct
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {pct === 0 ? '0%' : `${pct}%`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-between">
+            <span>
+              Total sales tax {gstEnabled ? `(${gstRate}%${taxPricingType === 'inclusive' ? ' inc.' : ''})` : '(0%)'}
+            </span>
+            <span className="font-bold text-slate-800">₹{taxAmount.toFixed(2)}</span>
+          </div>
+        </div>
+
+        {/* Dashed Separator Line matching screenshot */}
+        <div className="border-t border-dashed border-slate-200 my-2" />
+
+        {/* Grand Total matching screenshot */}
+        <div className="flex items-center justify-between">
+          <span className="text-base font-bold text-slate-900">Total</span>
+          <span className="text-2xl font-black text-slate-900 tracking-tight">
+            ₹{grandTotal.toFixed(2)}
           </span>
-          <span className="text-xs opacity-90 font-medium">
-            {cartItems.length === 0 ? 'Add items to begin' : `Total: ₹${grandTotal}`}
-          </span>
-        </button>
+        </div>
+
+        {/* Error banner */}
+        {orderError && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">
+            <span>⚠️ {orderError}</span>
+          </div>
+        )}
+
+        {/* Action Button: Continue to Payment or Confirm & Print */}
+        {isPaymentStep ? (
+          <button
+            type="button"
+            disabled={cartItems.length === 0 || isCashInsufficient || isSubmittingOrder}
+            onClick={handleCheckout}
+            className="w-full cursor-pointer flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3.5 text-white font-bold shadow-md shadow-emerald-600/20 hover:bg-emerald-700 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isSubmittingOrder ? (
+              <span className="text-sm font-extrabold">Recording Order...</span>
+            ) : (
+              <span className="text-sm font-extrabold">
+                Confirm & Print KOT (₹{grandTotal.toFixed(2)})
+              </span>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={cartItems.length === 0}
+            onClick={() => setIsPaymentStep(true)}
+            className="w-full cursor-pointer flex items-center justify-center rounded-2xl bg-orange-500 py-3.5 text-white font-bold shadow-sm shadow-orange-500/20 hover:bg-orange-600 active:scale-98 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <span className="text-sm sm:text-base font-extrabold tracking-wide">
+              Continue to Payment
+            </span>
+          </button>
+        )}
       </div>
     </aside>
   );

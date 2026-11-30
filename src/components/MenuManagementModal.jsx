@@ -1,6 +1,7 @@
+import React, { memo } from 'react';
 import MenuManagement from './MenuManagement';
 
-export default function MenuManagementModal({
+function MenuManagementModal({
   isOpen,
   onClose,
   products = [],
@@ -13,33 +14,28 @@ export default function MenuManagementModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-2 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="flex flex-col w-full max-w-6xl max-h-[92vh] overflow-hidden rounded-2xl bg-white shadow-2xl my-auto text-slate-900"
+        className="flex flex-col w-full max-w-6xl max-h-[92vh] overflow-hidden rounded-lg bg-white shadow-xl my-auto text-slate-900 border border-slate-200"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/90 px-5 py-3.5 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-lg">
-              🍰
-            </span>
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                Menu Management
-              </h2>
-              <p className="text-[11px] font-medium text-slate-500">
-                Add new items, modify prices, and toggle in-stock availability for the cashier menu
-              </p>
-            </div>
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3 shrink-0">
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">
+              Menu Management
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Add new items, modify prices, and toggle in-stock availability for the cashier register
+            </p>
           </div>
           <button
             type="button"
-            className="cursor-pointer flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-all active:scale-95 shadow-2xs"
+            className="cursor-pointer text-slate-400 hover:text-slate-600 p-1 rounded hover:bg-slate-100 text-sm font-semibold transition-colors"
             onClick={onClose}
             title="Close dialog"
           >
@@ -61,3 +57,5 @@ export default function MenuManagementModal({
     </div>
   );
 }
+
+export default memo(MenuManagementModal);

@@ -64,7 +64,7 @@ export async function verifyManagerPin(pin) {
         success: true,
         token: 'local_counter_manager_1234',
         admin: {
-          email: 'counter@thelabanwala.pos',
+          email: 'counter@nexpos.pos',
           role: 'admin',
           name: 'Counter Manager',
         },
@@ -120,12 +120,26 @@ export async function fetchProducts() {
 /**
  * Create a new order after payment confirmation
  */
-export async function createOrder(orderPayload) {
+export async function createOrder(orderPayload, token) {
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_cashier_token') ||
+        localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_superadmin_token')
+      : null);
+
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
   const response = await fetch(`${API_BASE_URL}/orders`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers,
     body: JSON.stringify(orderPayload),
   });
 
@@ -225,9 +239,42 @@ export async function toggleProductAvailability(id, token) {
 }
 
 /**
+ * Delete a product (Admin or authorized Manager)
+ */
+export async function deleteProduct(id, token) {
+  const response = await fetch(`${API_BASE_URL}/products/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to delete product.');
+  }
+
+  return data.data;
+}
+
+/**
  * Fetch all saved orders with optional filtering (date, status, serviceType, search)
  */
-export async function fetchFilteredOrders(filters = {}) {
+export async function fetchFilteredOrders(filters = {}, token = null) {
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_cashier_token') ||
+        localStorage.getItem('laban_superadmin_token')
+      : null);
+
+  const headers = {};
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
   const params = new URLSearchParams();
   if (filters.date) params.append('date', filters.date);
   if (filters.startDate) params.append('startDate', filters.startDate);
@@ -238,7 +285,7 @@ export async function fetchFilteredOrders(filters = {}) {
   if (filters.limit) params.append('limit', String(filters.limit));
 
   const url = `${API_BASE_URL}/orders${params.toString() ? `?${params.toString()}` : ''}`;
-  const response = await fetch(url);
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new Error(`Failed to fetch orders: ${response.statusText}`);
   }
@@ -252,8 +299,22 @@ export async function fetchFilteredOrders(filters = {}) {
 /**
  * Fetch a specific order by orderNumber
  */
-export async function fetchOrderByNumber(orderNumber) {
-  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderNumber)}`);
+export async function fetchOrderByNumber(orderNumber, token = null) {
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_cashier_token') ||
+        localStorage.getItem('laban_superadmin_token')
+      : null);
+
+  const headers = {};
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderNumber)}`, { headers });
   if (!response.ok) {
     throw new Error(`Order ${orderNumber} not found.`);
   }
@@ -263,4 +324,560 @@ export async function fetchOrderByNumber(orderNumber) {
     ...order,
     id: order._id || order.id,
   };
+}
+
+/**
+ * Fetch inventory items with stock health indicators and summary counts
+ */
+export async function fetchInventory(token = null) {
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_cashier_token') ||
+        localStorage.getItem('laban_superadmin_token')
+      : null);
+
+  const headers = {};
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/products/inventory`, { headers });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch inventory: ${response.statusText}`);
+  }
+  const result = await response.json();
+  const products = (result.data || []).map((p) => ({
+    ...p,
+    id: p._id || p.id,
+  }));
+  return {
+    products,
+    summary: result.summary || {
+      totalItems: products.length,
+      inStock: products.filter((p) => p.stockStatus === 'In Stock').length,
+      lowStock: products.filter((p) => p.stockStatus === 'Low Stock').length,
+      outOfStock: products.filter((p) => p.stockStatus === 'Out of Stock').length,
+      totalStockUnits: products.reduce((acc, p) => acc + (p.stockQuantity || 0), 0),
+    },
+  };
+}
+
+export const fetchInventoryProducts = fetchInventory;
+
+/**
+ * Record a stock movement adjustment (added, damaged, wasted, corrected) (Admin only)
+ */
+export async function adjustProductStock(id, adjustmentPayload, token) {
+  const response = await fetch(`${API_BASE_URL}/products/${encodeURIComponent(id)}/adjust-stock`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(adjustmentPayload),
+  });
+
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to record stock movement.');
+  }
+
+  const p = data.data;
+  return {
+    ...p,
+    id: p._id || p.id,
+  };
+}
+
+/**
+ * Fetch business, billing, tax and printing settings
+ */
+export async function fetchSettings() {
+  const response = await fetch(`${API_BASE_URL}/settings`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch settings: ${response.statusText}`);
+  }
+  const result = await response.json();
+  return result.data;
+}
+
+/**
+ * Update business, billing, tax and printing settings (Admin only)
+ */
+export async function updateSettings(settingsPayload, token) {
+  const response = await fetch(`${API_BASE_URL}/settings`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(settingsPayload),
+  });
+
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to update store settings.');
+  }
+
+  return data.data;
+}
+
+/**
+ * Manager Dashboard KPIs & Charts
+ */
+export async function fetchManagerStats(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/stats`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to fetch manager dashboard stats.');
+  }
+  return data.data;
+}
+
+/**
+ * 15 Sales & Operations Reports
+ */
+export async function fetchManagerReports(filters = {}, token) {
+  const params = new URLSearchParams();
+  if (filters.type) params.append('type', filters.type);
+  if (filters.startDate) params.append('startDate', filters.startDate);
+  if (filters.endDate) params.append('endDate', filters.endDate);
+  if (filters.paymentMethod && filters.paymentMethod !== 'All') params.append('paymentMethod', filters.paymentMethod);
+  if (filters.cashier) params.append('cashier', filters.cashier);
+
+  const response = await fetch(`${API_BASE_URL}/manager/reports?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to load report data.');
+  }
+  return data;
+}
+
+/**
+ * Staff Management APIs
+ */
+export async function fetchStaffList(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/staff`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+export async function createStaff(staffData, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/staff`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(staffData),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create staff');
+  return data.data;
+}
+
+export async function updateStaff(id, staffData, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/staff/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(staffData),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update staff');
+  return data.data;
+}
+
+export async function deleteStaff(id, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/staff/${id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return response.json();
+}
+
+/**
+ * Attendance APIs
+ */
+export async function fetchAttendance(date, token) {
+  const params = date ? `?date=${encodeURIComponent(date)}` : '';
+  const response = await fetch(`${API_BASE_URL}/manager/attendance${params}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+export async function clockInStaff(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/attendance/clock-in`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to clock in');
+  return data.data;
+}
+
+export async function clockOutStaff(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/attendance/clock-out`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to clock out');
+  return data.data;
+}
+
+/**
+ * Expense Management APIs
+ */
+export async function fetchExpenses(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/expenses`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+export const fetchManagerExpenses = fetchExpenses;
+
+export async function createExpense(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/expenses`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to record expense');
+  return data.data;
+}
+
+export async function deleteExpense(id, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/expenses/${id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return response.json();
+}
+
+/**
+ * Shifts & Cash Reconciliation APIs
+ */
+export async function fetchCurrentShift(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/shifts/current`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data;
+}
+
+export async function openShift(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/shifts/open`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to open shift');
+  return data.data;
+}
+
+export async function closeShift(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/shifts/close`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to close shift');
+  return data.data;
+}
+
+/**
+ * Inventory Purchases & Wastage
+ */
+export async function fetchPurchases(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/purchases`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+export async function createPurchase(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/purchases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to log purchase');
+  return data.data;
+}
+
+export async function updatePurchase(id, payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/purchases/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update purchase');
+  return data.data;
+}
+
+export async function deletePurchase(id, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/purchases/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to delete purchase');
+  return data;
+}
+
+export async function fetchWastages(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/wastages`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+export async function createWastage(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/wastages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to record wastage');
+  return data.data;
+}
+
+/**
+ * Order Cancellation & Refund
+ */
+export async function cancelManagerOrder(id, reason, token) {
+  const response = await fetch(`${API_BASE_URL}/manager/orders/${id}/cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ reason }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to cancel order');
+  return data.data;
+}
+
+/**
+ * Notifications & Alerts
+ */
+export async function fetchNotifications(token) {
+  const response = await fetch(`${API_BASE_URL}/manager/notifications`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  return data.data || [];
+}
+
+/**
+ * Password Management
+ */
+export async function changePassword({ currentPassword, newPassword }, token) {
+  const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to change password');
+  return data;
+}
+
+export async function resetPassword(email) {
+  const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to reset password');
+  return data;
+}
+
+/**
+ * Admin User Management & Activity Logs APIs
+ */
+export async function fetchUsers(token, { search, role, status } = {}) {
+  const params = new URLSearchParams();
+  if (search) params.append('search', search);
+  if (role && role !== 'all') params.append('role', role);
+  if (status && status !== 'all') params.append('status', status);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(`${API_BASE_URL}/users${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load users');
+  return data.data || [];
+}
+
+export async function createUser(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create user');
+  return data.data;
+}
+
+export async function updateUser(id, payload, token) {
+  const response = await fetch(`${API_BASE_URL}/users/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update user');
+  return data.data;
+}
+
+export async function toggleUserStatus(id, status, token) {
+  const response = await fetch(`${API_BASE_URL}/users/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ status }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to change user status');
+  return data.data;
+}
+
+export async function adminResetPassword(id, newPassword, token) {
+  const response = await fetch(`${API_BASE_URL}/users/${id}/reset-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ newPassword }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to reset user password');
+  return data;
+}
+
+export async function fetchActivityLogs(token, { action, resource, search, limit = 100 } = {}) {
+  const params = new URLSearchParams();
+  if (action && action !== 'all') params.append('action', action);
+  if (resource && resource !== 'all') params.append('resource', resource);
+  if (search) params.append('search', search);
+  if (limit) params.append('limit', limit);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(`${API_BASE_URL}/users/activity-logs${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load activity logs');
+  return data.data || [];
+}
+
+/**
+ * Super Admin Multi-Tenant Platform Services
+ */
+export async function fetchPlatformStats(token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/stats`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load platform stats');
+  return data.data;
+}
+
+export async function fetchShops(token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load shops');
+  return data.data || [];
+}
+
+export async function createShop(shopData, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(shopData),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create shop');
+  const shop = data.shop || data.data?.shop || data.data;
+  const shopAdmin = data.shopAdmin || data.data?.shopAdmin;
+  return {
+    ...data,
+    shop,
+    shopAdmin,
+  };
+}
+
+export async function updateShop(id, shopData, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(shopData),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update shop');
+  return data.data;
+}
+
+export async function toggleShopStatus(id, status, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ status }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to change shop status');
+  return data.data;
+}
+
+export async function resetShopAdminPassword(id, newPassword, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}/reset-admin-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ newPassword }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to reset shop admin password');
+  return data;
+}
+
+export async function fetchShopPerformance(id, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}/performance`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load shop performance');
+  return data.data;
 }

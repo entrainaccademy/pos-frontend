@@ -37,13 +37,15 @@ export default function POSHeader({
         {/* Brand */}
         <div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-          
+            <span className="text-sm sm:text-base font-black tracking-tight text-slate-900">
+              NexPOS
+            </span>
             <span className="hidden sm:inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-700">
               POS
             </span>
           </div>
           <p className="text-[10px] sm:text-[11px] font-medium text-slate-500">
-            Artisanal Desserts &amp; Laban Bar
+            Smart Counter &amp; Billing
           </p>
         </div>
 

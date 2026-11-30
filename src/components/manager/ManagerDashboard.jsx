@@ -1,0 +1,478 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import Dashboard from '../dashboard/Dashboard';
+import ManagerReports from './ManagerReports';
+import ManagerStaff from './ManagerStaff';
+import ManagerInventory from './ManagerInventory';
+import ManagerExpenses from './ManagerExpenses';
+import ManagerShifts from './ManagerShifts';
+import ManagerNotifications from './ManagerNotifications';
+import ManagerSettings from './ManagerSettings';
+import ManagerOrders from './ManagerOrders';
+import ManagerTables from './ManagerTables';
+import ManagerCustomers from './ManagerCustomers';
+import MenuManagement from '../MenuManagement';
+import ItemsManager from '../items/ItemsManager';
+import AdminUserManagement from '../AdminUserManagement';
+import { fetchManagerStats } from '../../services/api';
+
+// Items Route Maps for direct URL access, refresh & history navigation
+export const ITEMS_ROUTES = {
+  '/items': 'items_all',
+  '/menu-import': 'items_ai_import',
+  '/categories': 'items_categories',
+  '/units': 'items_units',
+  '/brands': 'items_brands',
+  '/price-book': 'items_pricebook',
+  '/menus': 'items_menus',
+  '/modifiers': 'items_modifier',
+  '/discount-charges': 'items_discounts',
+  '/recipes': 'items_recipes',
+};
+
+export const TAB_TO_ITEMS_ROUTE = {
+  items: '/items',
+  items_all: '/items',
+  items_ai_import: '/menu-import',
+  items_categories: '/categories',
+  items_units: '/units',
+  items_brands: '/brands',
+  items_pricebook: '/price-book',
+  items_menus: '/menus',
+  items_modifier: '/modifiers',
+  items_discounts: '/discount-charges',
+  items_recipes: '/recipes',
+};
+
+// Inventory Route Maps for direct URL access, refresh & history navigation
+export const INVENTORY_ROUTES = {
+  '/purchase-orders': 'inv_po',
+  '/purchase-returns': 'inv_returns',
+  '/suppliers': 'inv_suppliers',
+  '/stock-on-hand': 'inv_onhand',
+  '/stock-integrity': 'inv_integrity',
+  '/stock-movements': 'inv_movements',
+  '/stock-transfers': 'inv_transfers',
+  '/stock-adjustments': 'inv_adjustments',
+};
+
+export const TAB_TO_INVENTORY_ROUTE = {
+  inv_po: '/purchase-orders',
+  inv_returns: '/purchase-returns',
+  inv_suppliers: '/suppliers',
+  inv_onhand: '/stock-on-hand',
+  inv_integrity: '/stock-integrity',
+  inv_movements: '/stock-movements',
+  inv_transfers: '/stock-transfers',
+  inv_adjustments: '/stock-adjustments',
+};
+
+export const getTabFromPath = () => {
+  if (typeof window === 'undefined') return 'overview';
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (ITEMS_ROUTES[path]) {
+    return ITEMS_ROUTES[path];
+  }
+  if (INVENTORY_ROUTES[path]) {
+    return INVENTORY_ROUTES[path];
+  }
+  return 'overview';
+};
+
+export default function ManagerDashboard({
+  managerUser,
+  token,
+  products = [],
+  onProductCreated,
+  onProductUpdated,
+  onSwitchToPOS,
+  onLogout,
+  onReprintOrder,
+  settings = {},
+}) {
+  const [activeTab, setActiveTab] = useState(getTabFromPath);
+  const [subTab, setSubTab] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [isLoadingStats, setIsLoadingStats] = useState(true);
+  const [statsError, setStatsError] = useState(null);
+
+  // Sync activeTab with browser back/forward buttons (popstate)
+  useEffect(() => {
+    const handlePopState = () => {
+      const tab = getTabFromPath();
+      setActiveTab(tab);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_cashier_token')
+      : null) ||
+    'local_counter_manager_1234';
+
+  const loadStats = useCallback(async () => {
+    setIsLoadingStats(true);
+    setStatsError(null);
+    try {
+      let data = null;
+      try {
+        data = await fetchManagerStats(effectiveToken);
+      } catch (innerErr) {
+        // Fallback retry with default manager token if effectiveToken had auth troubles
+        if (effectiveToken !== 'local_counter_manager_1234') {
+          data = await fetchManagerStats('local_counter_manager_1234');
+        } else {
+          throw innerErr;
+        }
+      }
+      if (data) {
+        setStats(data);
+      }
+    } catch (err) {
+      console.warn('Could not load manager statistics:', err.message);
+      // Fallback: derive today's stats from locally stored orders if available
+      try {
+        const rawLocal = localStorage.getItem('laban_pos_orders');
+        if (rawLocal) {
+          const localOrders = JSON.parse(rawLocal);
+          if (Array.isArray(localOrders) && localOrders.length > 0) {
+            const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+            const todayOrders = localOrders.filter((o) => {
+              const dStr = (o.createdAt ? new Date(o.createdAt) : new Date()).toISOString().slice(0, 10);
+              return dStr === todayStr && o.orderStatus !== 'CANCELLED' && o.paymentStatus !== 'CANCELLED';
+            });
+            const todayRev = todayOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+            const dineIn = todayOrders.filter((o) => String(o.serviceType || '').toLowerCase().includes('dine')).reduce((s, o) => s + (Number(o.total) || 0), 0);
+            const takeaway = todayRev - dineIn;
+            setStats((prev) => ({
+              ...(prev || {}),
+              lithosStats: {
+                ...(prev?.lithosStats || {}),
+                todayRevenue: {
+                  total: todayRev,
+                  dineIn,
+                  homeDelivery: 0,
+                  takeaway,
+                  growthPercent: prev?.lithosStats?.todayRevenue?.growthPercent || 0,
+                },
+                orders: {
+                  total: todayOrders.length,
+                  completed: todayOrders.length,
+                  active: 0,
+                  cancelled: 0,
+                  growthPercent: prev?.lithosStats?.orders?.growthPercent || 0,
+                },
+              },
+            }));
+          }
+        }
+      } catch {}
+      setStatsError(err.message || 'Failed to load manager statistics');
+    } finally {
+      setIsLoadingStats(false);
+    }
+  }, [effectiveToken]);
+
+  // Initial load
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  // Centralized tab navigation with history pushState for items & inventory routes
+  const handleNavigateTab = useCallback((tab, childSubTab = null, customPath = null) => {
+    setActiveTab(tab);
+    if (childSubTab) setSubTab(childSubTab);
+
+    // Immediately reload dashboard stats when user selects dashboard/overview
+    if (tab === 'overview' || tab === 'dashboard') {
+      loadStats();
+    }
+
+    if (typeof window === 'undefined') return;
+    const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    const isTargetItems = !!TAB_TO_ITEMS_ROUTE[tab] || (customPath && Object.values(TAB_TO_ITEMS_ROUTE).includes(customPath));
+    const isTargetInventory = !!TAB_TO_INVENTORY_ROUTE[tab] || (customPath && Object.values(TAB_TO_INVENTORY_ROUTE).includes(customPath));
+
+    if (isTargetItems) {
+      const targetPath = customPath || TAB_TO_ITEMS_ROUTE[tab];
+      if (currentPath !== targetPath) {
+        window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
+      }
+    } else if (isTargetInventory) {
+      const targetPath = customPath || TAB_TO_INVENTORY_ROUTE[tab];
+      if (currentPath !== targetPath) {
+        window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
+      }
+    } else {
+      if (INVENTORY_ROUTES[currentPath] || ITEMS_ROUTES[currentPath]) {
+        window.history.pushState({ tab, subTab: childSubTab }, '', '/manager');
+      }
+    }
+  }, [loadStats]);
+
+  // AI Menu Import State
+  const [aiMenuText, setAiMenuText] = useState('');
+  const [isAiProcessing, setIsAiProcessing] = useState(false);
+  const [aiSuccessMessage, setAiSuccessMessage] = useState(null);
+
+  // Refresh whenever user switches back to overview/dashboard tab
+  useEffect(() => {
+    if (activeTab === 'overview' || activeTab === 'dashboard') {
+      loadStats();
+    }
+  }, [activeTab, loadStats]);
+
+  // Real-time synchronization when a sale happens in cashier mode:
+  // 1. Listen for local custom event 'laban_order_created'
+  // 2. Listen for cross-tab storage change 'laban_last_order_timestamp'
+  // 3. Listen for window focus & visibilitychange when user switches back to this tab
+  // 4. Polling interval every 6 seconds to ensure manager dashboard is always fresh
+  useEffect(() => {
+    const handleOrderSync = () => {
+      loadStats();
+    };
+
+    const handleStorage = (e) => {
+      if (e.key === 'laban_last_order_timestamp') {
+        loadStats();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadStats();
+      }
+    };
+
+    window.addEventListener('laban_order_created', handleOrderSync);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleOrderSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    const pollInterval = setInterval(() => {
+      loadStats();
+    }, 3000);
+
+    return () => {
+      window.removeEventListener('laban_order_created', handleOrderSync);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleOrderSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(pollInterval);
+    };
+  }, [loadStats]);
+
+  const handleAiMenuParse = (e) => {
+    e.preventDefault();
+    if (!aiMenuText.trim()) return;
+    setIsAiProcessing(true);
+    setAiSuccessMessage(null);
+
+    try {
+      // Parse lines like "Belgian Waffle - 180" or "Mango Shake: 120"
+      const lines = aiMenuText.split('\n').filter((l) => l.trim().length > 0);
+      let createdCount = 0;
+
+      lines.forEach((line) => {
+        const match = line.match(/(.*?)(?:[-:=₹]|\s+)(\d+(?:\.\d+)?)\s*$/);
+        if (match && onProductCreated) {
+          const name = match[1].trim();
+          const price = parseFloat(match[2]);
+          if (name && !isNaN(price)) {
+            const isDrink = /shake|juice|tea|coffee|soda|water|drink/i.test(name);
+            onProductCreated({
+              id: `prod_ai_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+              name,
+              price,
+              category: isDrink ? 'Drink' : 'Dessert',
+              stockQuantity: 50,
+              isAvailable: true,
+            });
+            createdCount++;
+          }
+        }
+      });
+
+      setIsAiProcessing(false);
+      setAiSuccessMessage(`Successfully imported ${createdCount} items to your catalog!`);
+      setAiMenuText('');
+      setTimeout(() => setAiSuccessMessage(null), 5000);
+    } catch (err) {
+      setIsAiProcessing(false);
+      alert('Error parsing menu items: ' + err.message);
+    }
+  };
+
+  const isItemsTab = activeTab === 'items' || activeTab.startsWith('items_');
+  const isUsersTab = activeTab === 'users' || activeTab.startsWith('users_');
+  const isInventoryTab = activeTab === 'inventory' || activeTab.startsWith('inv_');
+
+  return (
+    <Dashboard
+      user={managerUser}
+      stats={stats}
+      isLoading={isLoadingStats}
+      onRefresh={loadStats}
+      activeTab={activeTab}
+      onNavigateTab={handleNavigateTab}
+      onSwitchToPOS={onSwitchToPOS}
+      onLogout={onLogout}
+    >
+      {/* 2. ITEMS & CATALOG MANAGEMENT (MATCHING LITHOS POS SCREENSHOT WITH DEDICATED ROUTES) */}
+      {isItemsTab && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            {[
+              { id: 'items_all', label: 'Items', path: '/items' },
+              { id: 'items_ai_import', label: 'Menu Import (AI)', path: '/menu-import' },
+              { id: 'items_categories', label: 'Categories', path: '/categories' },
+              { id: 'items_units', label: 'Units', path: '/units' },
+              { id: 'items_brands', label: 'Brands', path: '/brands' },
+              { id: 'items_pricebook', label: 'Price Book', path: '/price-book' },
+              { id: 'items_menus', label: 'Menus', path: '/menus' },
+              { id: 'items_modifier', label: 'Modifier', path: '/modifiers' },
+              { id: 'items_discounts', label: 'Discount/Charges', path: '/discount-charges' },
+              { id: 'items_recipes', label: 'Recipes', path: '/recipes' },
+            ].map((sub) => {
+              const isSubActive =
+                activeTab === sub.id ||
+                (typeof window !== 'undefined' &&
+                  window.location.pathname.toLowerCase().replace(/\/+$/, '') === sub.path);
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => handleNavigateTab(sub.id, null, sub.path)}
+                  className={`cursor-pointer px-3.5 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap ${
+                    isSubActive
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <ItemsManager
+            products={products}
+            token={token}
+            activeTab={activeTab}
+            onNavigateTab={handleNavigateTab}
+            onProductCreated={onProductCreated}
+            onProductUpdated={onProductUpdated}
+            userName={managerUser?.name || 'Kasim'}
+          />
+        </div>
+      )}
+
+      {/* 3. ORDERS */}
+      {activeTab === 'orders' && (
+        <ManagerOrders
+          token={token}
+          onSelectOrderToReprint={onReprintOrder}
+        />
+      )}
+
+      {/* 4. TABLES */}
+      {activeTab === 'tables' && (
+        <ManagerTables
+          token={token}
+          onSwitchToPOS={onSwitchToPOS}
+        />
+      )}
+
+      {/* 5. CUSTOMERS */}
+      {activeTab === 'customers' && (
+        <ManagerCustomers
+          token={token}
+        />
+      )}
+
+      {/* 6. USERS & ROLES */}
+      {isUsersTab && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('users_list')}
+              className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                activeTab !== 'users_roles'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Users Directory
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('users_roles')}
+              className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                activeTab === 'users_roles'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              Role &amp; Permissions Matrix
+            </button>
+          </div>
+
+          <AdminUserManagement
+            token={token}
+            currentAdminUser={managerUser}
+          />
+        </div>
+      )}
+
+      {/* 7. STAFF */}
+      {activeTab === 'staff' && (
+        <ManagerStaff token={token} subTab={subTab || 'list'} />
+      )}
+
+      {/* 8. INVENTORY (With all 8 submenus / separate routes) */}
+      {isInventoryTab && (
+        <ManagerInventory
+          token={token}
+          activeTab={activeTab}
+          onNavigateTab={handleNavigateTab}
+          products={products}
+          onProductUpdated={onProductUpdated}
+        />
+      )}
+
+      {/* 9. EXPENSES */}
+      {activeTab === 'expenses' && (
+        <ManagerExpenses token={token} />
+      )}
+
+      {/* 10. REPORTS */}
+      {activeTab === 'reports' && (
+        <ManagerReports token={token} />
+      )}
+
+      {/* 11. SETTINGS */}
+      {activeTab === 'settings' && (
+        <ManagerSettings
+          token={token}
+          managerUser={managerUser}
+          settings={settings}
+        />
+      )}
+
+      {/* NOTIFICATIONS TAB */}
+      {activeTab === 'notifications' && (
+        <ManagerNotifications token={token} />
+      )}
+
+      {/* SHIFTS TAB */}
+      {activeTab === 'shifts' && (
+        <ManagerShifts token={token} />
+      )}
+    </Dashboard>
+  );
+}

@@ -1,5 +1,5 @@
 /**
- * Date and Timezone Utilities for The Laban Wala POS & Admin
+ * Date and Timezone Utilities for NexPOS Platform
  * Standardized to Indian Standard Time (Asia/Kolkata, UTC+5:30)
  */
 
