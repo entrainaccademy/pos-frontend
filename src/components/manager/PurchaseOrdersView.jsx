@@ -849,7 +849,7 @@ export default function PurchaseOrdersView({
       {/* 5. CREATE / EDIT PURCHASE ORDER MODAL                             */}
       {/* ----------------------------------------------------------------- */}
       {(showCreateModal || editingPo) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
           <div className="bg-white rounded-xl w-full max-w-3xl shadow-xl border border-slate-200 overflow-hidden my-6">
             {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
@@ -1200,7 +1200,7 @@ export default function PurchaseOrdersView({
       {/* 6. VIEW PURCHASE ORDER SLIP MODAL                                 */}
       {/* ----------------------------------------------------------------- */}
       {viewingPo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
           <div className="bg-white rounded-xl w-full max-w-xl shadow-xl border border-slate-200 p-6 space-y-5 my-6">
             {/* Slip Header */}
             <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">

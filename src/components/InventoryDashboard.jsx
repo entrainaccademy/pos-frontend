@@ -79,7 +79,7 @@ export default function InventoryDashboard({ user, token, onLogout, onSwitchToPO
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-slate-900 tracking-tight">Inventory &amp; Stock Manager</h1>
+              <h1 className="text-sm font-bold text-slate-900 tracking-tight">NexPOS Inventory &amp; Stock Manager</h1>
               <span className="rounded px-1.5 py-0.5 bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-semibold uppercase tracking-wider">
                 Stock Control
               </span>

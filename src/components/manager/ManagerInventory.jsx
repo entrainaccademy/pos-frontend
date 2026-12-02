@@ -8,6 +8,13 @@ import {
   createWastage,
   adjustProductStock,
   toggleProductAvailability,
+  fetchInventoryTransactions,
+  fetchSuppliers,
+  createSupplier,
+  fetchPurchaseReturns,
+  createPurchaseReturn,
+  fetchStockTransfers,
+  createStockTransfer,
 } from '../../services/api';
 
 /**
@@ -56,6 +63,7 @@ export default function ManagerInventory({
   // ---------------------------------------------------------------------------
   const [purchases, setPurchases] = useState([]);
   const [wastages, setWastages] = useState([]);
+  const [inventoryTransactions, setInventoryTransactions] = useState([]);
   const [inventoryList, setInventoryList] = useState([]);
   const [inventorySummary, setInventorySummary] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -69,126 +77,17 @@ export default function ManagerInventory({
   // ---------------------------------------------------------------------------
   // SUPPLIERS DIRECTORY STATE
   // ---------------------------------------------------------------------------
-  const [suppliersList, setSuppliersList] = useState([
-    {
-      id: 'sup_1',
-      name: 'Bengaluru Dairy Supplies',
-      category: 'Dairy & Milk',
-      contactPerson: 'Ramesh Gowda',
-      contact: '+91 98765 11223',
-      email: 'orders@bengalurudairy.in',
-      address: 'Industrial Area, Whitefield, Bengaluru',
-      gstin: '29AABCB1234F1Z1',
-      leadTime: '24 Hours',
-      balanceDue: 0,
-    },
-    {
-      id: 'sup_2',
-      name: 'Artisan Bakers Flour Co.',
-      category: 'Flour & Grains',
-      contactPerson: 'Deepak Sharma',
-      contact: '+91 98765 44556',
-      email: 'sales@artisanflour.com',
-      address: 'Peenya Industrial Estate, Bengaluru',
-      gstin: '29BBBCB5678F1Z2',
-      leadTime: '48 Hours',
-      balanceDue: 4500,
-    },
-    {
-      id: 'sup_3',
-      name: 'Cocoa & Spices India',
-      category: 'Chocolate & Sweeteners',
-      contactPerson: 'Ananya Roy',
-      contact: '+91 98765 77889',
-      email: 'contact@cocoaspices.in',
-      address: 'Koramangala 4th Block, Bengaluru',
-      gstin: '29CCCBB9101F1Z3',
-      leadTime: '36 Hours',
-      balanceDue: 0,
-    },
-    {
-      id: 'sup_4',
-      name: 'Fresh Farms Produce',
-      category: 'Fruits & Toppings',
-      contactPerson: 'Manjunath K',
-      contact: '+91 98765 99001',
-      email: 'supply@freshfarms.in',
-      address: 'Kolar Highway Depot, Bengaluru',
-      gstin: '29DDDCB1122F1Z4',
-      leadTime: '12 Hours',
-      balanceDue: 1800,
-    },
-    {
-      id: 'sup_5',
-      name: 'EcoPack Packaging Solutions',
-      category: 'Packaging & Disposables',
-      contactPerson: 'Vikram Mehta',
-      contact: '+91 98765 33445',
-      email: 'orders@ecopack.co.in',
-      address: 'Bommasandra Industrial Area, Bengaluru',
-      gstin: '29EEECB3344F1Z5',
-      leadTime: '3 Days',
-      balanceDue: 0,
-    },
-  ]);
+  const [suppliersList, setSuppliersList] = useState([]);
 
   // ---------------------------------------------------------------------------
   // PURCHASE RETURNS STATE
   // ---------------------------------------------------------------------------
-  const [purchaseReturns, setPurchaseReturns] = useState([
-    {
-      id: 'RET-00104',
-      originalPo: 'PO-98214',
-      supplierName: 'Bengaluru Dairy Supplies',
-      returnDate: '2026-11-26',
-      itemName: 'Full Cream Milk (50L)',
-      quantity: 15,
-      unit: 'LTR',
-      refundAmount: 975,
-      reason: 'Damaged / Souring',
-      status: 'CREDITED',
-      notes: 'Temperature breach during transit. Vendor issued credit note CN-401.',
-    },
-    {
-      id: 'RET-00103',
-      originalPo: 'PO-98190',
-      supplierName: 'Cocoa & Spices India',
-      returnDate: '2026-11-24',
-      itemName: 'Belgian Dark Chocolate Chips',
-      quantity: 5,
-      unit: 'KG',
-      refundAmount: 2250,
-      reason: 'Quality Rejection',
-      status: 'PENDING_CREDIT',
-      notes: 'Melted blocks received instead of baking chips. Awaiting replacement.',
-    },
-  ]);
+  const [purchaseReturns, setPurchaseReturns] = useState([]);
 
   // ---------------------------------------------------------------------------
   // STOCK TRANSFERS STATE
   // ---------------------------------------------------------------------------
-  const [stockTransfers, setStockTransfers] = useState([
-    {
-      id: 'TRF-1002',
-      date: '2026-11-27',
-      source: 'Central Cold Storage',
-      destination: 'Counter Dessert Display',
-      items: [{ itemName: 'Classic Kunafa with Ashta', quantity: 20, unit: 'PCS' }],
-      dispatchedBy: 'Kasim (Manager)',
-      status: 'COMPLETED',
-      notes: 'Peak evening refill dispatched.',
-    },
-    {
-      id: 'TRF-1001',
-      date: '2026-11-27',
-      source: 'Main Bakery Kitchen',
-      destination: 'Indiranagar Storefront',
-      items: [{ itemName: 'Belgian Waffle Batter', quantity: 15, unit: 'KG' }],
-      dispatchedBy: 'Head Chef',
-      status: 'IN_TRANSIT',
-      notes: 'Batch #B-403 dispatched at 2:30 PM.',
-    },
-  ]);
+  const [stockTransfers, setStockTransfers] = useState([]);
 
   // ---------------------------------------------------------------------------
   // MODAL STATES
@@ -293,13 +192,21 @@ export default function ManagerInventory({
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [purData, wstData, invData] = await Promise.all([
+      const [purData, wstData, invData, txData, supData, retData, trfData] = await Promise.all([
         fetchPurchases(token).catch(() => []),
         fetchWastages(token).catch(() => []),
-        fetchInventory().catch(() => null),
+        fetchInventory(token).catch(() => null),
+        fetchInventoryTransactions({ limit: 300 }, token).catch(() => []),
+        fetchSuppliers(token).catch(() => []),
+        fetchPurchaseReturns(token).catch(() => []),
+        fetchStockTransfers(token).catch(() => []),
       ]);
       setPurchases(Array.isArray(purData) ? purData : []);
       setWastages(Array.isArray(wstData) ? wstData : []);
+      setInventoryTransactions(Array.isArray(txData) ? txData : []);
+      setSuppliersList(Array.isArray(supData) ? supData : []);
+      setPurchaseReturns(Array.isArray(retData) ? retData : []);
+      setStockTransfers(Array.isArray(trfData) ? trfData : []);
       if (invData && Array.isArray(invData.products)) {
         setInventoryList(invData.products);
         setInventorySummary(invData.summary || null);
@@ -487,102 +394,117 @@ export default function ManagerInventory({
   };
 
   // Save Return
-  const handleSaveReturn = (e) => {
+  const handleSaveReturn = async (e) => {
     e.preventDefault();
     if (!returnForm.supplierName.trim() || !returnForm.itemName.trim()) {
       alert('Please fill in Supplier and Item name');
       return;
     }
 
-    const newReturn = {
-      id: `RET-${Date.now().toString().slice(-5)}`,
-      originalPo: returnForm.originalPo.trim() || `PO-${Date.now().toString().slice(-5)}`,
-      supplierName: returnForm.supplierName.trim(),
-      returnDate: new Date().toISOString().split('T')[0],
-      itemName: returnForm.itemName.trim(),
-      quantity: Number(returnForm.quantity),
-      unit: returnForm.unit,
-      refundAmount: Number(returnForm.refundAmount),
-      reason: returnForm.reason,
-      status: 'PENDING_CREDIT',
-      notes: returnForm.notes.trim(),
-    };
-
-    setPurchaseReturns((prev) => [newReturn, ...prev]);
-    showToast(`Purchase return ${newReturn.id} logged successfully!`);
-    setShowReturnModal(false);
-    setReturnForm({
-      originalPo: '',
-      supplierName: '',
-      itemName: '',
-      quantity: 1,
-      unit: 'KG',
-      refundAmount: 0,
-      reason: 'Damaged / Defective',
-      notes: '',
-    });
+    try {
+      const saved = await createPurchaseReturn(
+        {
+          originalPo: returnForm.originalPo.trim() || `PO-${Date.now().toString().slice(-5)}`,
+          supplierName: returnForm.supplierName.trim(),
+          itemName: returnForm.itemName.trim(),
+          quantity: Number(returnForm.quantity),
+          unit: returnForm.unit,
+          refundAmount: Number(returnForm.refundAmount),
+          reason: returnForm.reason,
+          notes: returnForm.notes.trim(),
+        },
+        token
+      );
+      setPurchaseReturns((prev) => [saved, ...prev]);
+      showToast(`Purchase return ${saved.id} saved to database!`);
+      setShowReturnModal(false);
+      setReturnForm({
+        originalPo: '',
+        supplierName: '',
+        itemName: '',
+        quantity: 1,
+        unit: 'KG',
+        refundAmount: 0,
+        reason: 'Damaged / Defective',
+        notes: '',
+      });
+    } catch (err) {
+      alert(err.message || 'Failed to save purchase return');
+    }
   };
 
   // Save Supplier
-  const handleSaveSupplier = (e) => {
+  const handleSaveSupplier = async (e) => {
     e.preventDefault();
     if (!supplierForm.name.trim()) return;
 
-    const newSup = {
-      id: `sup_${Date.now()}`,
-      name: supplierForm.name.trim(),
-      category: supplierForm.category,
-      contactPerson: supplierForm.contactPerson.trim(),
-      contact: supplierForm.contact.trim(),
-      email: supplierForm.email.trim(),
-      address: supplierForm.address.trim(),
-      gstin: supplierForm.gstin.trim(),
-      leadTime: supplierForm.leadTime,
-      balanceDue: 0,
-    };
-
-    setSuppliersList((prev) => [...prev, newSup]);
-    showToast(`Supplier ${newSup.name} added to verified directory!`);
-    setShowSupplierModal(false);
-    setSupplierForm({
-      name: '',
-      category: 'Dairy & Milk',
-      contactPerson: '',
-      contact: '',
-      email: '',
-      address: '',
-      gstin: '',
-      leadTime: '24 Hours',
-    });
+    try {
+      const saved = await createSupplier(
+        {
+          name: supplierForm.name.trim(),
+          category: supplierForm.category,
+          contactPerson: supplierForm.contactPerson.trim(),
+          contact: supplierForm.contact.trim(),
+          email: supplierForm.email.trim(),
+          address: supplierForm.address.trim(),
+          gstin: supplierForm.gstin.trim(),
+          leadTime: supplierForm.leadTime,
+        },
+        token
+      );
+      setSuppliersList((prev) => [...prev, saved]);
+      showToast(`Supplier ${saved.name} saved to database!`);
+      setShowSupplierModal(false);
+      setSupplierForm({
+        name: '',
+        category: 'Dairy & Milk',
+        contactPerson: '',
+        contact: '',
+        email: '',
+        address: '',
+        gstin: '',
+        leadTime: '24 Hours',
+      });
+    } catch (err) {
+      alert(err.message || 'Failed to save supplier');
+    }
   };
 
   // Save Transfer
-  const handleSaveTransfer = (e) => {
+  const handleSaveTransfer = async (e) => {
     e.preventDefault();
     if (!transferForm.itemName.trim()) return;
 
-    const newTrf = {
-      id: `TRF-${Date.now().toString().slice(-4)}`,
-      date: new Date().toISOString().split('T')[0],
-      source: transferForm.source,
-      destination: transferForm.destination,
-      items: [{ itemName: transferForm.itemName.trim(), quantity: Number(transferForm.quantity), unit: transferForm.unit }],
-      dispatchedBy: 'Store Manager',
-      status: 'IN_TRANSIT',
-      notes: transferForm.notes.trim(),
-    };
-
-    setStockTransfers((prev) => [newTrf, ...prev]);
-    showToast(`Stock transfer ${newTrf.id} initiated!`);
-    setShowTransferModal(false);
-    setTransferForm({
-      source: 'Central Cold Storage',
-      destination: 'Counter Dessert Display',
-      itemName: '',
-      quantity: 10,
-      unit: 'PCS',
-      notes: '',
-    });
+    try {
+      const saved = await createStockTransfer(
+        {
+          source: transferForm.source,
+          destination: transferForm.destination,
+          items: [
+            {
+              itemName: transferForm.itemName.trim(),
+              quantity: Number(transferForm.quantity),
+              unit: transferForm.unit,
+            },
+          ],
+          notes: transferForm.notes.trim(),
+        },
+        token
+      );
+      setStockTransfers((prev) => [saved, ...prev]);
+      showToast(`Stock transfer ${saved.id} saved to database!`);
+      setShowTransferModal(false);
+      setTransferForm({
+        source: 'Central Cold Storage',
+        destination: 'Counter Dessert Display',
+        itemName: '',
+        quantity: 10,
+        unit: 'PCS',
+        notes: '',
+      });
+    } catch (err) {
+      alert(err.message || 'Failed to save stock transfer');
+    }
   };
 
   // Submit Wastage
@@ -615,13 +537,14 @@ export default function ManagerInventory({
     if (!selectedProductForAdjust) return;
     setIsSubmittingAdjust(true);
     try {
-      const delta = adjustType === 'added' ? Number(adjustUnits) : -Number(adjustUnits);
       const prodId = selectedProductForAdjust._id || selectedProductForAdjust.id;
+      const qtyNum = Math.abs(Number(adjustUnits) || 0);
       const res = await adjustProductStock(
         prodId,
         {
-          quantityChange: delta,
-          type: adjustType,
+          adjustmentType: adjustType === 'corrected' ? 'corrected' : adjustType === 'added' ? 'added' : 'wasted',
+          quantity: qtyNum,
+          ...(adjustType === 'corrected' ? { targetQuantity: qtyNum } : {}),
           reason: adjustReason,
         },
         token
@@ -630,8 +553,8 @@ export default function ManagerInventory({
       showToast(`Stock adjusted for ${selectedProductForAdjust.name}!`);
       setShowStockAdjustModal(false);
       setSelectedProductForAdjust(null);
-      if (onProductUpdated && res?.product) {
-        onProductUpdated(res.product);
+      if (onProductUpdated && res) {
+        onProductUpdated(res);
       }
       loadData();
     } catch (err) {
@@ -644,23 +567,26 @@ export default function ManagerInventory({
   // Stock Integrity Reconcile Action
   const handleReconcileItem = async (prod, physicalCount) => {
     const currentStock = prod.stockQuantity ?? prod.stock ?? 0;
-    const diff = Number(physicalCount) - Number(currentStock);
+    const targetNum = Math.max(0, Number(physicalCount));
+    const diff = targetNum - Number(currentStock);
     if (diff === 0) {
       showToast(`${prod.name} count already matches system stock!`);
       return;
     }
     try {
       const prodId = prod._id || prod.id;
-      await adjustProductStock(
+      const updated = await adjustProductStock(
         prodId,
         {
-          quantityChange: diff,
-          type: diff > 0 ? 'added' : 'corrected',
+          adjustmentType: 'corrected',
+          quantity: targetNum,
+          targetQuantity: targetNum,
           reason: `Physical Audit Reconciliation (${diff > 0 ? '+' : ''}${diff} units)`,
         },
         token
       );
-      showToast(`Reconciled ${prod.name}: Stock set to ${physicalCount} units!`);
+      if (onProductUpdated && updated) onProductUpdated(updated);
+      showToast(`Reconciled ${prod.name}: Stock set to ${targetNum} units!`);
       loadData();
     } catch (err) {
       alert(`Failed to reconcile ${prod.name}: ${err.message}`);
@@ -840,9 +766,45 @@ export default function ManagerInventory({
         notes: `Reason: ${w.reason || 'Damaged'}${w.notes ? ` (${w.notes})` : ''}`,
       });
     });
+    // Recipe Sales, Refunds, Cancellations & Stock Transactions
+    inventoryTransactions.forEach((tx) => {
+      const qtyDelta = Number(tx.quantityChanged ?? tx.deductedQuantity ?? 0);
+      const isInflow = qtyDelta >= 0;
+      const mappedType =
+        tx.transactionType === 'Recipe Sale'
+          ? 'RECIPE_SALE'
+          : tx.transactionType === 'Recipe Refund' ||
+              tx.transactionType === 'Order Cancellation' ||
+              tx.transactionType === 'Stock Restoration'
+            ? 'RESTORATION'
+            : tx.transactionType === 'Product Sale'
+              ? 'SALE'
+              : tx.transactionType === 'Purchase'
+                ? 'PURCHASE'
+                : tx.transactionType === 'Wastage'
+                  ? 'WASTAGE'
+                  : 'ADJUSTMENT';
+
+      list.push({
+        id: `mov_tx_${tx._id || Math.random()}`,
+        date: tx.createdAt || new Date().toISOString(),
+        itemName: tx.ingredientName,
+        type: mappedType,
+        typeLabel: tx.transactionType,
+        direction: isInflow ? 'INFLOW' : 'OUTFLOW',
+        quantity: Math.abs(qtyDelta),
+        unit: tx.unit || 'piece',
+        previousStock: tx.previousStock,
+        remainingStock: tx.remainingStock,
+        recipeName: tx.recipeName || '',
+        reference: tx.orderNumber || tx.transactionType,
+        actor: tx.staff || 'System',
+        notes: tx.reason || (tx.recipeName ? `Recipe: ${tx.recipeName}` : ''),
+      });
+    });
     // Sort descending by date
     return list.sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [purchases, wastages]);
+  }, [purchases, wastages, inventoryTransactions]);
 
   const filteredMovements = useMemo(() => {
     return allMovements.filter((m) => {
@@ -1471,8 +1433,8 @@ export default function ManagerInventory({
 
           <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
             <div className="p-3 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white">
-              <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-md">
-                {['ALL', 'PURCHASE', 'WASTAGE'].map((tp) => (
+              <div className="inline-flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 rounded-md">
+                {['ALL', 'RECIPE_SALE', 'RESTORATION', 'PURCHASE', 'WASTAGE'].map((tp) => (
                   <button
                     key={tp}
                     type="button"
@@ -1483,7 +1445,15 @@ export default function ManagerInventory({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {tp === 'ALL' ? 'All Movements' : tp === 'PURCHASE' ? 'Purchases (Inflow)' : 'Wastage (Outflow)'}
+                    {tp === 'ALL'
+                      ? 'All Movements'
+                      : tp === 'RECIPE_SALE'
+                        ? 'Recipe Sales'
+                        : tp === 'RESTORATION'
+                          ? 'Refunds & Cancellations'
+                          : tp === 'PURCHASE'
+                            ? 'Purchases (Inflow)'
+                            : 'Wastage (Outflow)'}
                   </button>
                 ))}
               </div>
@@ -1532,20 +1502,34 @@ export default function ManagerInventory({
                         <td className="py-2.5 px-3 text-center">
                           <span
                             className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
-                              m.type === 'PURCHASE'
+                              m.type === 'PURCHASE' || m.type === 'RESTORATION'
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                                : m.type === 'RECIPE_SALE'
+                                  ? 'bg-orange-50 text-orange-700 border-orange-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
                             }`}
                           >
-                            {m.type}
+                            {m.typeLabel || m.type}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-center font-semibold">
                           <span className={m.direction === 'INFLOW' ? 'text-emerald-700' : 'text-rose-700'}>
                             {m.direction === 'INFLOW' ? `+${m.quantity}` : `-${m.quantity}`} {m.unit}
                           </span>
+                          {m.previousStock !== undefined && m.remainingStock !== undefined && (
+                            <div className="text-[10px] font-mono text-slate-400">
+                              {m.previousStock} → {m.remainingStock} {m.unit}
+                            </div>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-slate-700">{m.reference}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-700">
+                          <div>{m.reference}</div>
+                          {m.recipeName && (
+                            <div className="text-[10px] font-sans text-orange-700 font-medium">
+                              Recipe: {m.recipeName}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 text-slate-600">{m.actor}</td>
                         <td className="py-2.5 px-3 text-slate-500 truncate max-w-xs">{m.notes}</td>
                       </tr>

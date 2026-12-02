@@ -20,10 +20,10 @@ import WaiterDashboard from './components/WaiterDashboard';
 import KitchenDashboard from './components/KitchenDashboard';
 import AccountantDashboard from './components/AccountantDashboard';
 import InventoryDashboard from './components/InventoryDashboard';
-import { sampleProducts } from './data/sampleProducts';
 import {
   checkBackendHealth,
   fetchProducts,
+  fetchRecipes,
   createOrder,
   fetchSavedOrders,
   fetchSettings,
@@ -44,6 +44,16 @@ export function getInitialViewMode() {
     path.startsWith('/maneger/') ||
     path === '/dashboard' ||
     path.startsWith('/dashboard/') ||
+    path === '/profile' ||
+    path.startsWith('/profile/') ||
+    path === '/settings' ||
+    path.startsWith('/settings/') ||
+    path === '/billing' ||
+    path.startsWith('/billing/') ||
+    path === '/help' ||
+    path.startsWith('/help/') ||
+    path === '/support' ||
+    path.startsWith('/support/') ||
     path === '/purchase-orders' ||
     path === '/purchase-returns' ||
     path === '/suppliers' ||
@@ -288,6 +298,18 @@ export default function App() {
   // Ephemeral Counter PIN Token (Auto-locks immediately after menu update/modal close)
   const [menuPinToken, setMenuPinToken] = useState(null);
 
+  // Unified active authentication token across portals for shop-scoped data fetching
+  const activePortalToken =
+    adminToken ||
+    managerToken ||
+    cashierToken ||
+    inventoryToken ||
+    waiterToken ||
+    kitchenToken ||
+    accountantToken ||
+    superAdminToken ||
+    null;
+
   // Store & Billing Settings
   const [settings, setSettings] = useState({
     businessName: 'NexPOS',
@@ -300,7 +322,7 @@ export default function App() {
     gstEnabled: true,
     gstRate: 5,
     taxPricingType: 'exclusive',
-    paperSize: '80mm',
+    paperSize: '88mm',
     showGstin: true,
     showAddress: true,
     showPhone: true,
@@ -308,20 +330,20 @@ export default function App() {
     showFooterNote: true,
   });
 
-  const loadStoreSettings = async () => {
+  const loadStoreSettings = useCallback(async (overrideToken = activePortalToken) => {
     try {
-      const data = await fetchSettings();
+      const data = await fetchSettings(overrideToken);
       if (data) {
         setSettings((prev) => ({ ...prev, ...data }));
       }
     } catch (e) {
       console.warn('Failed to load store settings:', e.message);
     }
-  };
+  }, [activePortalToken]);
 
   useEffect(() => {
-    loadStoreSettings();
-  }, []);
+    loadStoreSettings(activePortalToken);
+  }, [loadStoreSettings, activePortalToken]);
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
 
@@ -396,9 +418,18 @@ export default function App() {
       '/recipes',
     ].includes(path);
 
+    // Check if path is one of the account & support routes
+    const isAccountPath = [
+      '/profile',
+      '/settings',
+      '/billing',
+      '/help',
+      '/support',
+    ].includes(path);
+
     // 1. Unauthenticated users: redirect any protected path directly to /login
     if (!activeUser) {
-      if (isInventoryPath || isItemPath) {
+      if (isInventoryPath || isItemPath || isAccountPath) {
         setActiveLoginRole('manager');
         try {
           sessionStorage.setItem('laban_redirect_after_login', path);
@@ -497,8 +528,9 @@ export default function App() {
     return Math.round(sub * 1.05);
   }, [activeCartItems]);
 
-  // Catalog Products
-  const [products, setProducts] = useState(sampleProducts);
+  // Catalog Products & Recipes
+  const [products, setProducts] = useState([]);
+  const [recipes, setRecipes] = useState([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
 
@@ -535,52 +567,95 @@ export default function App() {
   }, []);
 
   // 2. Load Products from MongoDB
-  const loadBackendProducts = useCallback(async () => {
+  const loadBackendProducts = useCallback(async (overrideToken = activePortalToken) => {
     setIsLoadingProducts(true);
     setCatalogError(null);
     try {
-      const liveProducts = await fetchProducts();
+      const liveProducts = await fetchProducts(overrideToken);
       if (liveProducts && liveProducts.length > 0) {
         setProducts(liveProducts);
       } else {
-        setProducts(sampleProducts);
+        setProducts([]);
       }
     } catch (err) {
-      console.warn('Could not load products from backend API, using local fallback:', err);
-      setCatalogError('Using offline sample menu. Backend catalog unreachable.');
-      setProducts(sampleProducts);
+      console.warn('Could not load products from backend API:', err);
+      setCatalogError('Unable to reach backend catalog. Check your server connection.');
     } finally {
       setIsLoadingProducts(false);
     }
-  }, []);
+  }, [activePortalToken]);
+
+  const loadBackendRecipes = useCallback(async (overrideToken = activePortalToken) => {
+    try {
+      const liveRecipes = await fetchRecipes({ status: 'Active' }, overrideToken);
+      setRecipes(Array.isArray(liveRecipes) ? liveRecipes : []);
+    } catch (err) {
+      console.warn('Could not load recipes from backend API:', err);
+    }
+  }, [activePortalToken]);
+
+  const posCatalogItems = useMemo(() => {
+    const activeRecipeCards = (recipes || [])
+      .filter((r) => r.status === 'Active')
+      .map((r) => {
+        const rid = String(r._id || r.id);
+        const hasKnownServings = r.maxServings !== null && r.maxServings !== undefined;
+        const available = r.isAvailable !== false && (!hasKnownServings || Number(r.maxServings) > 0);
+        return {
+          _id: `recipe_${rid}`,
+          id: `recipe_${rid}`,
+          recipeId: rid,
+          itemType: 'recipe',
+          isRecipe: true,
+          name: r.dishName,
+          category: r.category || 'Main Course',
+          price: Number(r.sellingPrice || 0),
+          image: r.image || '',
+          instructions: r.instructions || '',
+          trackStock: true,
+          stockTracking: true,
+          stockQuantity: hasKnownServings ? Number(r.maxServings) : 999,
+          maxServings: r.maxServings,
+          isAvailable: available,
+          ingredients: r.ingredients || [],
+        };
+      });
+
+    return [...products, ...activeRecipeCards];
+  }, [products, recipes]);
 
   // 3. Load Saved Orders from Backend
-  const loadSavedOrders = useCallback(async () => {
+  const loadSavedOrders = useCallback(async (overrideToken = activePortalToken) => {
     try {
-      const savedOrders = await fetchSavedOrders();
+      const savedOrders = await fetchSavedOrders(overrideToken);
       if (savedOrders) {
         setOrderHistory(savedOrders);
       }
     } catch (err) {
       console.warn('Could not load saved orders from backend:', err);
-      try {
-        const local = localStorage.getItem('laban_pos_orders');
-        if (local) setOrderHistory(JSON.parse(local));
-      } catch {
-        // ignore
-      }
     }
-  }, []);
+  }, [activePortalToken]);
 
-  // Initial Data Fetch
+  // Initial & Shop-Switch Data Fetch (Hydrate directly from MongoDB for active shop)
   useEffect(() => {
     const initialize = async () => {
       await verifyHealth();
-      await loadBackendProducts();
-      await loadSavedOrders();
+      await loadBackendProducts(activePortalToken);
+      await loadBackendRecipes(activePortalToken);
+      await loadSavedOrders(activePortalToken);
     };
     initialize();
-  }, [verifyHealth, loadBackendProducts, loadSavedOrders]);
+  }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, activePortalToken]);
+
+  useEffect(() => {
+    const handleOrderUpdated = () => {
+      loadBackendProducts();
+      loadBackendRecipes();
+      loadSavedOrders();
+    };
+    window.addEventListener('laban_order_updated', handleOrderUpdated);
+    return () => window.removeEventListener('laban_order_updated', handleOrderUpdated);
+  }, [loadBackendProducts, loadBackendRecipes, loadSavedOrders]);
 
   // Portal Auth Handlers (Super Admin, Shop Admin, Manager, Cashier, Waiter, Kitchen, Accountant, Inventory)
   const handleAdminLoginSuccess = (token, user, role) => {
@@ -686,6 +761,10 @@ export default function App() {
     localStorage.removeItem('laban_accountant_user');
     localStorage.removeItem('laban_inventory_token');
     localStorage.removeItem('laban_inventory_user');
+
+    setProducts([]);
+    setRecipes([]);
+    setOrderHistory([]);
 
     navigateTo('login');
   };
@@ -1096,8 +1175,9 @@ export default function App() {
         );
       }
 
-      // Re-fetch backend products in background to stay 100% in sync with database
+      // Re-fetch backend products & recipes in background to stay 100% in sync with database
       loadBackendProducts();
+      loadBackendRecipes();
 
       // Broadcast order created event across browser tabs and components for real-time synchronization
       try {
@@ -1242,27 +1322,29 @@ export default function App() {
   if (viewMode === 'manager') {
     if (!managerToken && !adminToken && !['manager', 'admin', 'shopadmin', 'cashier'].includes(activeUser?.role)) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-3xl border border-orange-200 mb-4 shadow-2xs">
-              👨‍💼
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Store Manager Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Store Manager Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
               Access restricted: Your account ({activeUser?.role}) does not have permission to view store manager operations.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-orange-500 py-3.5 text-sm font-bold text-white shadow-md shadow-orange-500/20 hover:bg-orange-600 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
-                ← Back to Permitted Workspace
+                Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1280,6 +1362,10 @@ export default function App() {
           products={products}
           onProductCreated={handleProductCreated}
           onProductUpdated={handleProductUpdated}
+          onRecipesChanged={() => {
+            loadBackendRecipes();
+            loadBackendProducts();
+          }}
           onSwitchToPOS={() => navigateTo('pos')}
           onLogout={handleLogout}
           onReprintOrder={(order) => {
@@ -1315,27 +1401,29 @@ export default function App() {
   if (viewMode === 'superadmin') {
     if (!superAdminToken && activeUser?.role !== 'superadmin') {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-50 text-3xl border border-purple-200 mb-4 shadow-2xs">
-              👑
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Platform Super Admin Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed font-medium">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Platform Super Admin Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed font-medium">
               Access restricted: Master platform credentials required to view global shops and consolidated reports.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-purple-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-purple-600/25 hover:bg-purple-700 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1358,27 +1446,29 @@ export default function App() {
   if (viewMode === 'admin') {
     if (!adminToken && !['admin', 'shopadmin'].includes(activeUser?.role)) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-3xl border border-orange-200 mb-4 shadow-2xs">
-              🔑
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Shop Admin Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Shop Admin Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
               Access restricted: Shop Administrator permissions required to manage products, staff, and store settings.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-orange-500 py-3.5 text-sm font-bold text-white shadow-md shadow-orange-500/20 hover:bg-orange-600 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1396,6 +1486,10 @@ export default function App() {
           products={products}
           onProductCreated={handleProductCreated}
           onProductUpdated={handleProductUpdated}
+          onRecipesChanged={() => {
+            loadBackendRecipes();
+            loadBackendProducts();
+          }}
           onSwitchToPOS={() => navigateTo('pos')}
           onLogout={handleLogout}
           onSettingsSaved={(newSettings) => setSettings(newSettings)}
@@ -1432,27 +1526,29 @@ export default function App() {
   if (viewMode === 'waiter') {
     if (!waiterToken && !['waiter', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-3xl border border-emerald-200 mb-4 shadow-2xs">
-              🍽️
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Waiter Floor Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Waiter Floor Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
               Access restricted: Waiter account required to access table floor occupancy and take orders.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-emerald-600 py-3.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-700 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1481,26 +1577,28 @@ export default function App() {
     if (!kitchenToken && !['kitchen', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center bg-slate-900 p-4 text-slate-100 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-slate-800 p-8 shadow-2xl border border-slate-700 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-500/20 text-3xl border border-rose-500/30 mb-4 shadow-lg">
-              🍳
+          <div className="w-full max-w-sm rounded-lg bg-slate-800 p-6 shadow-xs border border-slate-700 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-700 text-slate-300 border border-slate-600 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-white">Kitchen Display System (KDS)</h2>
-            <p className="mt-2 text-sm text-slate-400 leading-relaxed">
+            <h2 className="text-base font-bold text-white">NexPOS Kitchen Display System (KDS)</h2>
+            <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
               Access restricted: Kitchen Staff permissions required to view live ticket orders.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-rose-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-rose-600/30 hover:bg-rose-500 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-700/60 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-700 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-700 bg-slate-800 text-xs font-medium text-slate-300 hover:bg-slate-700 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1523,27 +1621,29 @@ export default function App() {
   if (viewMode === 'accountant') {
     if (!accountantToken && !['accountant', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-cyan-50 text-3xl border border-cyan-200 mb-4 shadow-2xs">
-              📊
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Accountant Financial Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Accountant Financial Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
               Access restricted: Accountant credentials required to view ledger and revenue analytics.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-cyan-600 py-3.5 text-sm font-bold text-white shadow-md shadow-cyan-600/20 hover:bg-cyan-700 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1567,27 +1667,29 @@ export default function App() {
   if (viewMode === 'inventory') {
     if (!inventoryToken && !['inventory', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
       return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F5F7] p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl border border-slate-100 text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-3xl border border-indigo-200 mb-4 shadow-2xs">
-              📦
+        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
-            <h2 className="text-xl font-black text-slate-900">Inventory Management Portal</h2>
-            <p className="mt-2 text-sm text-slate-500 leading-relaxed">
+            <h2 className="text-base font-bold text-slate-900">NexPOS Inventory Management Portal</h2>
+            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
               Access restricted: Inventory Manager permissions required to view and adjust stock levels.
             </p>
-            <div className="mt-6 flex flex-col gap-3">
+            <div className="mt-5 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={() => navigateTo('pos')}
-                className="w-full rounded-2xl bg-indigo-600 py-3.5 text-sm font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
               >
                 Return to Workspace
               </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-2xl bg-slate-100 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-200 transition-all cursor-pointer"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Sign Out / Switch Account
               </button>
@@ -1614,124 +1716,181 @@ export default function App() {
     return null;
   }
 
+  const cashierDisplayName =
+    activeUser?.name || cashierUser?.name || adminUser?.name || managerUser?.name || 'Cashier';
+  const cashierInitials =
+    cashierDisplayName
+      .split(' ')
+      .filter(Boolean)
+      .map((n) => n[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'CA';
+
   return (
-    <div className="flex min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-      {/* Desktop Slim Left Navigation Rail matching screenshot */}
-      <div className="hidden lg:block shrink-0">
-        <POSNavRail
-          activeView={showMenuManagementModal ? 'menu' : 'pos'}
-          onNavigate={handleNavigateRail}
-          onOpenHistory={handleOpenHistoryModal}
-          onOpenMenuManagement={handleOpenMenuManagement}
-          currentUser={activeUser}
-          isSuperAdminLoggedIn={!!superAdminToken}
-          superAdminUser={superAdminUser}
-          isAdminLoggedIn={!!adminToken}
-          adminUser={adminUser}
-          isManagerLoggedIn={!!managerToken}
-          managerUser={managerUser}
-          isCashierLoggedIn={!!cashierToken}
-          cashierUser={cashierUser}
-          onLogout={handleLogout}
-          onSuperAdminLogout={handleSuperAdminLogout}
-          onAdminLogout={handleAdminLogout}
-          onManagerLogout={handleManagerLogout}
-          onCashierLogout={handleCashierLogout}
-        />
-      </div>
+    <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+      {/* Unified Top Navbar matching Manager & Admin (Text-only NexPOS Wordmark + Pill Navigation) */}
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-slate-200/80 bg-white px-4 sm:px-6 py-2.5 shadow-2xs">
+        {/* Left: Text-Only NexPOS Wordmark Logo */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => handleNavigateRail('pos')}
+            className="flex items-center cursor-pointer focus:outline-none"
+            title="NexPOS Cashier Counter"
+          >
+            <span className="text-xl font-black tracking-tight leading-none select-none">
+              <span className="text-slate-900">Nex</span>
+              <span className="text-orange-500">POS</span>
+            </span>
+          </button>
+        </div>
 
-      {/* Main Cashier Workspace (Center Catalog + Right Current Order) */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile / Tablet Compact Top Header (< lg screens) */}
-        <header className="lg:hidden flex items-center justify-between bg-white border-b border-slate-100 px-4 py-3 sticky top-0 z-20 shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-2xl bg-orange-500 text-white flex items-center justify-center font-bold text-xs shadow-xs">
-              NP
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900 leading-tight">NexPOS</h2>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                <span className="text-[10px] text-slate-400 font-medium">Counter POS</span>
-              </div>
-            </div>
-          </div>
+        {/* Center: Segmented Pill Navigation */}
+        <nav className="hidden md:flex items-center gap-1 p-1 rounded-full border bg-slate-100/90 border-slate-200/70">
+          <button
+            type="button"
+            onClick={() => handleNavigateRail('pos')}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
+              !showMenuManagementModal
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>POS Register</span>
+            {!showMenuManagementModal && (
+              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
+            )}
+          </button>
 
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenHistoryModal}
+            className="px-4 py-1.5 rounded-full text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all cursor-pointer"
+          >
+            <span>Orders &amp; Receipts</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenMenuManagement}
+            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
+              showMenuManagementModal
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <span>Menu Management</span>
+            {showMenuManagementModal && (
+              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
+            )}
+          </button>
+        </nav>
+
+        {/* Right: Quick Orders, Portal Switcher, Avatar, Sign Out */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenHistoryModal}
+            className="lg:hidden h-8 px-2.5 rounded-full bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold border border-slate-200 cursor-pointer transition-colors"
+            title="Recent Orders"
+          >
+            Orders ({orderHistory.length})
+          </button>
+
+          {managerToken && (
             <button
               type="button"
-              onClick={handleOpenHistoryModal}
-              className="px-3 py-1.5 rounded-xl bg-slate-50 text-slate-700 hover:bg-slate-100 text-xs font-bold border border-slate-100 cursor-pointer"
-              title="Recent Orders"
+              onClick={() => navigateTo('manager')}
+              className="h-8 px-3 rounded-full bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold border border-slate-200 cursor-pointer transition-colors"
+              title="Manager Portal (/manager)"
             >
-              🕒 Orders ({orderHistory.length})
+              Manager
             </button>
-            {managerToken ? (
-              <button
-                type="button"
-                onClick={() => navigateTo('manager')}
-                className="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-600 hover:bg-orange-100 text-xs font-bold border border-orange-100 cursor-pointer"
-                title="Manager Portal (/manager)"
-              >
-                👨‍💼 Manager
-              </button>
-            ) : adminToken ? (
-              <button
-                type="button"
-                onClick={() => navigateTo('admin')}
-                className="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-600 hover:bg-orange-100 text-xs font-bold border border-orange-100 cursor-pointer"
-                title="Admin Portal (/admin)"
-              >
-                ⚙️ Admin
-              </button>
-            ) : cashierToken ? (
-              <button
-                type="button"
-                onClick={handleCashierLogout}
-                className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold border border-blue-200 cursor-pointer"
-                title="Sign Out Cashier"
-              >
-                🛒 {cashierUser?.name || 'Cashier'} (Logout)
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="px-3 py-1.5 rounded-xl bg-orange-50 text-orange-600 hover:bg-orange-100 text-xs font-bold border border-orange-100 cursor-pointer"
-                title="Sign Out"
-              >
-                Sign Out
-              </button>
-            )}
+          )}
+          {adminToken && (
+            <button
+              type="button"
+              onClick={() => navigateTo('admin')}
+              className="h-8 px-3 rounded-full bg-white text-orange-600 hover:bg-orange-50 text-xs font-semibold border border-orange-200 cursor-pointer transition-colors"
+              title="Admin Portal (/admin)"
+            >
+              Admin
+            </button>
+          )}
+
+          <div
+            className="h-8 w-8 rounded-full bg-linear-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-2xs"
+            title={`${cashierDisplayName} (${activeUser?.role || 'Cashier'})`}
+          >
+            {cashierInitials}
           </div>
-        </header>
+
+          <button
+            type="button"
+            onClick={cashierToken ? handleCashierLogout : handleLogout}
+            className="h-8 px-3 rounded-full bg-white text-rose-600 hover:bg-rose-50 text-xs font-semibold border border-rose-200 cursor-pointer transition-colors"
+            title="Sign Out"
+          >
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 min-w-0">
+        {/* Desktop Slim Left Navigation Rail */}
+        <div className="hidden lg:block shrink-0">
+          <POSNavRail
+            activeView={showMenuManagementModal ? 'menu' : 'pos'}
+            onNavigate={handleNavigateRail}
+            onOpenHistory={handleOpenHistoryModal}
+            onOpenMenuManagement={handleOpenMenuManagement}
+            currentUser={activeUser}
+            isSuperAdminLoggedIn={!!superAdminToken}
+            superAdminUser={superAdminUser}
+            isAdminLoggedIn={!!adminToken}
+            adminUser={adminUser}
+            isManagerLoggedIn={!!managerToken}
+            managerUser={managerUser}
+            isCashierLoggedIn={!!cashierToken}
+            cashierUser={cashierUser}
+            onLogout={handleLogout}
+            onSuperAdminLogout={handleSuperAdminLogout}
+            onAdminLogout={handleAdminLogout}
+            onManagerLogout={handleManagerLogout}
+            onCashierLogout={handleCashierLogout}
+          />
+        </div>
+
+        {/* Main Cashier Workspace (Center Catalog + Right Current Order) */}
+        <div className="flex-1 flex flex-col min-w-0">
 
         {/* Mobile / Tablet Segmented Tab Switcher (< lg screens) */}
         <div className="px-3 pt-3 lg:hidden">
-          <div className="flex items-center rounded-2xl border border-slate-200 bg-slate-200/50 p-1">
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5">
             <button
               type="button"
               onClick={() => setMobileTab('catalog')}
-              className={`flex-1 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
+              className={`flex-1 rounded py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 mobileTab === 'catalog'
-                  ? 'bg-white text-slate-900 shadow-2xs'
+                  ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              🍽️ Menu Catalog
+              Menu Catalog
             </button>
             <button
               type="button"
               onClick={() => setMobileTab('order')}
-              className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
+              className={`flex-1 flex items-center justify-center gap-1.5 rounded py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 mobileTab === 'order'
-                  ? 'bg-white text-slate-900 shadow-2xs'
+                  ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>🧾 Current Order</span>
+              <span>Current Order</span>
               {activeItemCount > 0 && (
-                <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-black text-white">
+                <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
                   {activeItemCount}
                 </span>
               )}
@@ -1756,14 +1915,17 @@ export default function App() {
 
             {/* Product Catalog */}
             <ProductCatalog
-              products={products}
+              products={posCatalogItems}
               cartItems={activeCartItems}
               onAddToCart={handleAddToCart}
               onOpenEditProduct={handleOpenEditProductFromPOS}
               onOpenMenuManagement={handleOpenMenuManagement}
               isLoading={isLoadingProducts}
               loadError={catalogError}
-              onRetryLoad={loadBackendProducts}
+              onRetryLoad={() => {
+                loadBackendProducts();
+                loadBackendRecipes();
+              }}
               cashierName={adminUser?.name || 'Cashier'}
             />
           </div>
@@ -1789,6 +1951,7 @@ export default function App() {
             />
           </div>
         </main>
+      </div>
       </div>
 
       {/* Floating Bottom Cart Bar on Mobile (when in catalog tab with items in cart) */}

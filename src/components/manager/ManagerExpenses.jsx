@@ -180,7 +180,7 @@ export default function ManagerExpenses({ token }) {
 
       {/* Add Expense Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="bg-white rounded-lg p-5 w-full max-w-md shadow-xl border border-slate-200">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Record New Store Expense</h3>
             <form onSubmit={handleCreateExpense} className="space-y-3 text-xs">

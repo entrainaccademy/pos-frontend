@@ -85,21 +85,16 @@ export default function AdminSidebar({
 
   const NavContent = () => (
     <div className="flex h-full flex-col justify-between p-3 select-none">
-      {/* Top Branding & Navigation */}
+      {/* Top Portal Label & Navigation */}
       <div>
-        {/* Brand Header */}
-        <div className="mb-4 flex items-center gap-2.5 px-2 py-1.5 border-b border-slate-200 pb-3">
-          <div className="h-7 w-7 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0 shadow-xs">
-            POS
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-sm font-bold tracking-tight text-slate-900 leading-none">
-              NexPOS
-            </h1>
-            <span className="text-[10px] text-slate-500 font-medium">
-              Management Portal
-            </span>
-          </div>
+        <div className="mb-3 px-3 py-1.5 border-b border-slate-100 pb-2.5 flex items-center justify-between">
+          <span className="lg:hidden text-lg font-black tracking-tight leading-none">
+            <span className="text-slate-900">Nex</span>
+            <span className="text-orange-500">POS</span>
+          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Management Portal
+          </span>
         </div>
 
         {/* Navigation List */}
@@ -175,62 +170,16 @@ export default function AdminSidebar({
 
   return (
     <>
-      {/* Desktop Sidebar (lg and up) */}
-      <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:inset-y-0 z-30 border-r border-slate-200 bg-white">
+      {/* Desktop Sidebar (lg and up, below sticky top navbar) */}
+      <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:top-[53px] lg:bottom-0 lg:left-0 z-30 border-r border-slate-200 bg-white">
         <NavContent />
       </aside>
 
-      {/* Mobile Top Navigation Bar (< lg) */}
-      <div className="lg:hidden sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(!mobileOpen)}
-            className="cursor-pointer p-1.5 rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-            aria-label="Toggle navigation menu"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              {mobileOpen ? (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              ) : (
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-              )}
-            </svg>
-          </button>
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-bold text-slate-900">NexPOS</span>
-            <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-medium text-slate-600 border border-slate-200">
-              Admin
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="cursor-pointer inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
-          >
-            <span>← POS</span>
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="cursor-pointer p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50"
-            title="Sign Out"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-            </svg>
-          </button>
-        </div>
-      </div>
-
       {/* Mobile Drawer Backdrop and Slide-out (< lg) */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 flex">
+        <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs transition-opacity"
+            className="fixed inset-0 bg-slate-900/40 transition-opacity"
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative flex w-64 max-w-[85vw] flex-1 flex-col bg-white border-r border-slate-200 shadow-xl">

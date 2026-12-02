@@ -1,6 +1,64 @@
-import React, { useState, useMemo, useCallback } from 'react';
-import { toggleProductAvailability, deleteProduct } from '../../services/api';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import {
+  toggleProductAvailability,
+  deleteProduct,
+  fetchRecipes,
+  createRecipe,
+  updateRecipe,
+  toggleRecipeStatus,
+  deleteRecipe,
+  fetchMasterData,
+  createCategory,
+  createUnit,
+  createBrand,
+  createMenuConfig,
+  toggleMenuConfigStatus,
+  createModifierGroup,
+  toggleModifierGroupStatus,
+  deleteModifierGroup,
+  createDiscountRule,
+  toggleDiscountRuleStatus,
+  deleteDiscountRule,
+  savePriceBookEntry,
+} from '../../services/api';
 import AddItem from './AddItem';
+
+const DEFAULT_STANDARD_UNITS = [
+  { id: 'u_nos', name: 'NOS', uomCode: 'NOS', decimalPlaces: 0, status: 'Active' },
+  { id: 'u_pcs', name: 'piece', uomCode: 'PCS', decimalPlaces: 0, status: 'Active' },
+  { id: 'u_g', name: 'g', uomCode: 'GMS', decimalPlaces: 2, status: 'Active' },
+  { id: 'u_kg', name: 'kg', uomCode: 'KGS', decimalPlaces: 3, status: 'Active' },
+  { id: 'u_ml', name: 'ml', uomCode: 'ML', decimalPlaces: 2, status: 'Active' },
+  { id: 'u_ltr', name: 'litre', uomCode: 'LTR', decimalPlaces: 3, status: 'Active' },
+];
+
+function normalizeRecipeUnit(unit) {
+  const key = String(unit || '').trim().toLowerCase();
+  if (['g', 'gm', 'gms', 'gram', 'grams'].includes(key)) return 'g';
+  if (['kg', 'kgs', 'kilogram', 'kilograms'].includes(key)) return 'kg';
+  if (['ml', 'milliliter', 'milliliters', 'millilitre', 'millilitres'].includes(key)) return 'ml';
+  if (['l', 'lt', 'ltr', 'ltrs', 'litre', 'litres', 'liter', 'liters'].includes(key)) return 'litre';
+  return 'piece';
+}
+
+function getCompatibleRecipeUnits(invUnit) {
+  const norm = normalizeRecipeUnit(invUnit);
+  if (norm === 'g' || norm === 'kg') return ['g', 'kg'];
+  if (norm === 'ml' || norm === 'litre') return ['ml', 'litre'];
+  return ['piece'];
+}
+
+function convertRecipeQty(qty, fromUnit, toUnit) {
+  const n = Number(qty) || 0;
+  const f = normalizeRecipeUnit(fromUnit);
+  const t = normalizeRecipeUnit(toUnit);
+  if (f === t) return n;
+  if (f === 'g' && t === 'kg') return n / 1000;
+  if (f === 'kg' && t === 'g') return n * 1000;
+  if (f === 'ml' && t === 'litre') return n / 1000;
+  if (f === 'litre' && t === 'ml') return n * 1000;
+  return n;
+}
 
 /**
  * ItemsManager
@@ -20,6 +78,7 @@ export default function ItemsManager({
   onNavigateTab,
   onProductCreated,
   onProductUpdated,
+  onRecipesChanged,
   userName = 'Kasim',
 }) {
   // Success Notification Alert
@@ -48,194 +107,77 @@ export default function ItemsManager({
   // SHARED & PERSISTED STATE FOR SUB-SECTIONS
   // =========================================================================
 
-  // Categories State
-  const [customCategories, setCustomCategories] = useState([
-    { id: 'cat_nomove', name: 'no move', displayOrder: 12, status: 'Active' },
-    { id: 'cat_dessert', name: 'Dessert', displayOrder: 1, status: 'Active' },
-    { id: 'cat_drink', name: 'Drink', displayOrder: 2, status: 'Active' },
-    { id: 'cat_main', name: 'Main Course', displayOrder: 3, status: 'Active' },
-  ]);
+  // Categories State (MongoDB-backed)
+  const [customCategories, setCustomCategories] = useState([]);
 
-  // Units State
-  const [customUnits, setCustomUnits] = useState([
-    { id: 'u_nos', name: 'NOS', uomCode: 'NOS', decimalPlaces: 0, status: 'Active' },
-    { id: 'u_pcs', name: 'PCS', uomCode: 'PCS', decimalPlaces: 0, status: 'Active' },
-    { id: 'u_kg', name: 'KG', uomCode: 'KG', decimalPlaces: 2, status: 'Active' },
-    { id: 'u_ltr', name: 'LTR', uomCode: 'LTR', decimalPlaces: 2, status: 'Active' },
-  ]);
+  // Units State (Standard units merged with DB custom units)
+  const [customUnits, setCustomUnits] = useState(DEFAULT_STANDARD_UNITS);
 
-  // Brands State
-  const [customBrands, setCustomBrands] = useState([
-    { id: 'b_best', name: 'best', status: 'Active' },
-    { id: 'b_none', name: 'None', subtitle: 'Items without a brand', status: 'Inactive' },
-  ]);
+  // Brands State (MongoDB-backed)
+  const [customBrands, setCustomBrands] = useState([]);
 
-  // Menus State
-  const [customMenus, setCustomMenus] = useState([
-    { id: 'm_main', name: 'All Day Menu', itemsCount: 16, delivery: true, takeaway: true, online: true, status: 'Active' },
-    { id: 'm_dinein', name: 'Dine-In Specials', itemsCount: 12, delivery: false, takeaway: true, online: false, status: 'Active' },
-  ]);
+  // Menus State (MongoDB-backed)
+  const [customMenus, setCustomMenus] = useState([]);
 
   // Price Book Custom Rates State: { [productId]: { price1, price2, saleRate, status, online } }
   const [priceBookRates, setPriceBookRates] = useState({});
 
-  // Modifiers State
-  const [customModifiers, setCustomModifiers] = useState([
-    {
-      id: 'mod_crust',
-      name: 'Crust & Base Selection',
-      required: true,
-      minSelect: 1,
-      maxSelect: 1,
-      options: [
-        { name: 'Classic Golden Crisp', price: 0 },
-        { name: 'Belgian Chocolate Infused', price: 40 },
-        { name: 'Gluten-Free Almond Base', price: 60 },
-      ],
-      itemsCount: 8,
-      status: 'Active',
-    },
-    {
-      id: 'mod_toppings',
-      name: 'Dessert Toppings & Sauces',
-      required: false,
-      minSelect: 0,
-      maxSelect: 4,
-      options: [
-        { name: 'Warm Belgian Chocolate Drizzle', price: 35 },
-        { name: 'Roasted Almond Flakes', price: 25 },
-        { name: 'Crushed Lotus Biscoff', price: 45 },
-        { name: 'Fresh Strawberry Compote', price: 40 },
-      ],
-      itemsCount: 16,
-      status: 'Active',
-    },
-    {
-      id: 'mod_milk',
-      name: 'Milk Choice (Beverages)',
-      required: true,
-      minSelect: 1,
-      maxSelect: 1,
-      options: [
-        { name: 'Whole Dairy Milk', price: 0 },
-        { name: 'Oat Milk', price: 50 },
-        { name: 'Almond Milk', price: 50 },
-        { name: 'Lactose-Free Milk', price: 30 },
-      ],
-      itemsCount: 12,
-      status: 'Active',
-    },
-  ]);
+  // Modifiers State (MongoDB-backed)
+  const [customModifiers, setCustomModifiers] = useState([]);
 
-  // Discounts & Charges State
-  const [customDiscounts, setCustomDiscounts] = useState([
-    {
-      id: 'dsc_happyhour',
-      title: 'Happy Hour Special',
-      type: 'Discount',
-      calculation: 'Percentage',
-      value: 15,
-      appliesTo: 'All Items',
-      minOrderAmount: 300,
-      status: 'Active',
-    },
-    {
-      id: 'dsc_staff',
-      title: 'Staff Courtesy Discount',
-      type: 'Discount',
-      calculation: 'Percentage',
-      value: 25,
-      appliesTo: 'Dessert, Drink',
-      minOrderAmount: 0,
-      status: 'Active',
-    },
-    {
-      id: 'dsc_flat50',
-      title: 'Weekend Flat ₹50 Off',
-      type: 'Discount',
-      calculation: 'Fixed Amount',
-      value: 50,
-      appliesTo: 'All Items',
-      minOrderAmount: 500,
-      status: 'Active',
-    },
-    {
-      id: 'chg_service',
-      title: 'Service Charge (Dine-In)',
-      type: 'Charge',
-      calculation: 'Percentage',
-      value: 5,
-      appliesTo: 'Dine-In Orders',
-      minOrderAmount: 0,
-      status: 'Active',
-    },
-    {
-      id: 'chg_pack',
-      title: 'Eco-Packaging Charge',
-      type: 'Charge',
-      calculation: 'Fixed Amount',
-      value: 15,
-      appliesTo: 'Takeaway & Delivery',
-      minOrderAmount: 0,
-      status: 'Active',
-    },
-  ]);
+  // Discounts & Charges State (MongoDB-backed)
+  const [customDiscounts, setCustomDiscounts] = useState([]);
 
-  // Recipes State
-  const [customRecipes, setCustomRecipes] = useState([
-    {
-      id: 'rec_waffle',
-      dishName: 'Belgian Chocolate Waffle',
-      category: 'Dessert',
-      yieldPortions: 1,
-      preparationTime: '12 mins',
-      costPerPortion: 48.5,
-      sellingPrice: 180,
-      foodCostPercent: 26.9,
-      ingredients: [
-        { name: 'All Purpose Flour', qty: 100, uom: 'GMS', cost: 6.0 },
-        { name: 'Belgian Dark Chocolate Chips', qty: 45, uom: 'GMS', cost: 24.5 },
-        { name: 'Artisanal Butter', qty: 25, uom: 'GMS', cost: 12.0 },
-        { name: 'Fresh Milk', qty: 60, uom: 'ML', cost: 4.5 },
-        { name: 'Vanilla Extract & Sugar', qty: 10, uom: 'GMS', cost: 1.5 },
-      ],
-      status: 'Active',
-    },
-    {
-      id: 'rec_cheesecake',
-      dishName: 'Nutella Cheesecake Slice',
-      category: 'Dessert',
-      yieldPortions: 1,
-      preparationTime: '6 mins',
-      costPerPortion: 62.0,
-      sellingPrice: 220,
-      foodCostPercent: 28.2,
-      ingredients: [
-        { name: 'Cream Cheese Philadelphia', qty: 85, uom: 'GMS', cost: 36.0 },
-        { name: 'Ferrero Nutella Spread', qty: 40, uom: 'GMS', cost: 16.5 },
-        { name: 'Digestive Biscuit Base', qty: 35, uom: 'GMS', cost: 5.5 },
-        { name: 'Heavy Whipping Cream', qty: 30, uom: 'ML', cost: 4.0 },
-      ],
-      status: 'Active',
-    },
-    {
-      id: 'rec_icedlatte',
-      dishName: 'Iced Caramel Macchiato',
-      category: 'Drink',
-      yieldPortions: 1,
-      preparationTime: '4 mins',
-      costPerPortion: 32.0,
-      sellingPrice: 160,
-      foodCostPercent: 20.0,
-      ingredients: [
-        { name: 'Single Origin Espresso Beans', qty: 18, uom: 'GMS', cost: 14.0 },
-        { name: 'Fresh Farm Milk', qty: 180, uom: 'ML', cost: 11.0 },
-        { name: 'Artisanal Caramel Sauce', qty: 25, uom: 'ML', cost: 5.5 },
-        { name: 'Ice & Paper Cup', qty: 1, uom: 'NOS', cost: 1.5 },
-      ],
-      status: 'Active',
-    },
-  ]);
+  // Load Master Data from MongoDB on mount / shop switch
+  const loadMasterDataFromDb = useCallback(async () => {
+    try {
+      const data = await fetchMasterData(token);
+      if (!data) return;
+      setCustomCategories(Array.isArray(data.categories) ? data.categories : []);
+      setCustomBrands(Array.isArray(data.brands) ? data.brands : []);
+      setCustomMenus(Array.isArray(data.menus) ? data.menus : []);
+      setCustomModifiers(Array.isArray(data.modifiers) ? data.modifiers : []);
+      setCustomDiscounts(Array.isArray(data.discounts) ? data.discounts : []);
+      if (data.priceBook && typeof data.priceBook === 'object') {
+        setPriceBookRates(data.priceBook);
+      }
+      const dbUnits = Array.isArray(data.units) ? data.units : [];
+      const seen = new Set(DEFAULT_STANDARD_UNITS.map((u) => u.name.toLowerCase()));
+      const mergedUnits = [
+        ...DEFAULT_STANDARD_UNITS,
+        ...dbUnits.filter((u) => !seen.has(String(u.name || '').toLowerCase())),
+      ];
+      setCustomUnits(mergedUnits);
+    } catch (err) {
+      console.warn('Failed to load catalog master data:', err.message);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadMasterDataFromDb();
+  }, [loadMasterDataFromDb]);
+
+  // Recipes State (Database-backed)
+  const [customRecipes, setCustomRecipes] = useState([]);
+  const [recipesLoading, setRecipesLoading] = useState(false);
+  const [recipeError, setRecipeError] = useState('');
+
+  const loadRecipesFromDb = useCallback(async () => {
+    setRecipesLoading(true);
+    setRecipeError('');
+    try {
+      const list = await fetchRecipes({}, token);
+      setCustomRecipes(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setRecipeError(err.message || 'Failed to load recipes from server');
+    } finally {
+      setRecipesLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadRecipesFromDb();
+  }, [loadRecipesFromDb, products]);
 
   // =========================================================================
   // VIEW 1: ITEMS CATALOG STATE
@@ -333,18 +275,11 @@ export default function ItemsManager({
     const prodId = product.id || product._id;
     setTogglingId(prodId);
     try {
-      try {
-        const updated = await toggleProductAvailability(prodId, token);
-        if (onProductUpdated) onProductUpdated(updated);
-      } catch (err) {
-        const fallbackUpdated = {
-          ...product,
-          isAvailable: !product.isAvailable,
-          id: prodId,
-          _id: prodId,
-        };
-        if (onProductUpdated) onProductUpdated(fallbackUpdated);
-      }
+      const updated = await toggleProductAvailability(prodId, token);
+      if (onProductUpdated) onProductUpdated(updated);
+      showToast(`${product.name} is now ${updated.isAvailable ? 'Active' : 'Inactive'}.`);
+    } catch (err) {
+      alert(err.message || 'Failed to toggle availability in database.');
     } finally {
       setTogglingId(null);
     }
@@ -453,20 +388,26 @@ export default function ItemsManager({
     });
   }, [categoryStats, catStatusFilter, catSearch]);
 
-  const handleCreateCategory = (e) => {
+  const handleCreateCategory = async (e) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
-    const newCat = {
-      id: `cat_${Date.now()}`,
-      name: newCatName.trim(),
-      displayOrder: parseInt(newCatOrder, 10) || 1,
-      status: 'Active',
-    };
-    setCustomCategories((prev) => [...prev, newCat]);
-    setShowAddCatModal(false);
-    setNewCatName('');
-    setNewCatOrder('1');
-    showToast(`Category "${newCat.name}" added successfully!`);
+    try {
+      const saved = await createCategory(
+        {
+          name: newCatName.trim(),
+          displayOrder: parseInt(newCatOrder, 10) || 1,
+          status: 'Active',
+        },
+        token
+      );
+      setCustomCategories((prev) => [...prev, saved]);
+      setShowAddCatModal(false);
+      setNewCatName('');
+      setNewCatOrder('1');
+      showToast(`Category "${saved.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to create category');
+    }
   };
 
   // =========================================================================
@@ -488,21 +429,27 @@ export default function ItemsManager({
     });
   }, [customUnits, unitStatusFilter, unitSearch]);
 
-  const handleCreateUnit = (e) => {
+  const handleCreateUnit = async (e) => {
     e.preventDefault();
     if (!newUnitName.trim()) return;
-    const newU = {
-      id: `u_${Date.now()}`,
-      name: newUnitName.trim().toUpperCase(),
-      uomCode: (newUnitCode || newUnitName).trim().toUpperCase(),
-      decimalPlaces: parseInt(newUnitDecimals, 10) || 0,
-      status: 'Active',
-    };
-    setCustomUnits((prev) => [...prev, newU]);
-    setShowAddUnitModal(false);
-    setNewUnitName('');
-    setNewUnitCode('');
-    showToast(`Unit "${newU.name}" added successfully!`);
+    try {
+      const saved = await createUnit(
+        {
+          name: newUnitName.trim(),
+          uomCode: (newUnitCode || newUnitName).trim().toUpperCase(),
+          decimalPlaces: parseInt(newUnitDecimals, 10) || 0,
+          status: 'Active',
+        },
+        token
+      );
+      setCustomUnits((prev) => [...prev, saved]);
+      setShowAddUnitModal(false);
+      setNewUnitName('');
+      setNewUnitCode('');
+      showToast(`Unit "${saved.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to create unit');
+    }
   };
 
   // =========================================================================
@@ -519,7 +466,7 @@ export default function ItemsManager({
       let stock = 0;
       let val = 0;
       products.forEach((p) => {
-        if ((p.brand || 'best').toLowerCase() === b.name.toLowerCase()) {
+        if ((p.brand || '').toLowerCase() === b.name.toLowerCase()) {
           count++;
           const s = p.stockQuantity ?? 50;
           stock += s;
@@ -544,18 +491,18 @@ export default function ItemsManager({
     });
   }, [brandStats, brandStatusFilter, brandSearch]);
 
-  const handleCreateBrand = (e) => {
+  const handleCreateBrand = async (e) => {
     e.preventDefault();
     if (!newBrandName.trim()) return;
-    const newB = {
-      id: `b_${Date.now()}`,
-      name: newBrandName.trim(),
-      status: 'Active',
-    };
-    setCustomBrands((prev) => [...prev, newB]);
-    setShowAddBrandModal(false);
-    setNewBrandName('');
-    showToast(`Brand "${newB.name}" created successfully!`);
+    try {
+      const saved = await createBrand({ name: newBrandName.trim(), status: 'Active' }, token);
+      setCustomBrands((prev) => [...prev, saved]);
+      setShowAddBrandModal(false);
+      setNewBrandName('');
+      showToast(`Brand "${saved.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to create brand');
+    }
   };
 
   // =========================================================================
@@ -576,18 +523,25 @@ export default function ItemsManager({
     }));
   };
 
-  const handleSavePriceBookRate = (p) => {
+  const handleSavePriceBookRate = async (p) => {
     const prodId = p.id || p._id;
     const rateData = priceBookRates[prodId];
     if (!rateData) return;
 
-    if (rateData.saleRate !== undefined && onProductUpdated) {
-      onProductUpdated({
-        ...p,
-        price: parseFloat(rateData.saleRate) || p.price,
-      });
+    try {
+      const res = await savePriceBookEntry(prodId, rateData, token);
+      if (res?.product && onProductUpdated) {
+        onProductUpdated(res.product);
+      } else if (rateData.saleRate !== undefined && onProductUpdated) {
+        onProductUpdated({
+          ...p,
+          price: parseFloat(rateData.saleRate) || p.price,
+        });
+      }
+      showToast(`Rates for "${p.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to save price book rate');
     }
-    showToast(`Rates for "${p.name}" updated!`);
   };
 
   // =========================================================================
@@ -612,22 +566,27 @@ export default function ItemsManager({
     });
   }, [customMenus, menuStatusFilter, menuSearch]);
 
-  const handleCreateMenu = (e) => {
+  const handleCreateMenu = async (e) => {
     e.preventDefault();
     if (!newMenuName.trim()) return;
-    const newM = {
-      id: `m_${Date.now()}`,
-      name: newMenuName.trim(),
-      itemsCount: products.length,
-      delivery: newMenuChannels.delivery,
-      takeaway: newMenuChannels.takeaway,
-      online: newMenuChannels.online,
-      status: 'Active',
-    };
-    setCustomMenus((prev) => [...prev, newM]);
-    setShowAddMenuModal(false);
-    setNewMenuName('');
-    showToast(`Menu "${newM.name}" created successfully!`);
+    try {
+      const saved = await createMenuConfig(
+        {
+          name: newMenuName.trim(),
+          itemsCount: products.length,
+          delivery: newMenuChannels.delivery,
+          takeaway: newMenuChannels.takeaway,
+          online: newMenuChannels.online,
+        },
+        token
+      );
+      setCustomMenus((prev) => [saved, ...prev]);
+      setShowAddMenuModal(false);
+      setNewMenuName('');
+      showToast(`Menu "${saved.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to create menu');
+    }
   };
 
   // =========================================================================
@@ -656,7 +615,7 @@ export default function ItemsManager({
     });
   }, [customModifiers, modifierStatusFilter, modifierSearch]);
 
-  const handleCreateModifierGroup = (e) => {
+  const handleCreateModifierGroup = async (e) => {
     e.preventDefault();
     if (!newModGroup.name.trim()) return;
     const validOptions = newModGroup.options
@@ -666,39 +625,51 @@ export default function ItemsManager({
       alert('Please add at least one option to the modifier group.');
       return;
     }
-    const newGroup = {
-      id: `mod_${Date.now()}`,
-      name: newModGroup.name.trim(),
-      required: !!newModGroup.required,
-      minSelect: Number(newModGroup.minSelect) || 0,
-      maxSelect: Number(newModGroup.maxSelect) || validOptions.length,
-      options: validOptions,
-      itemsCount: 0,
-      status: 'Active',
-    };
-    setCustomModifiers((prev) => [...prev, newGroup]);
-    setShowAddModifierModal(false);
-    setNewModGroup({
-      name: '',
-      required: false,
-      minSelect: 0,
-      maxSelect: 3,
-      options: [{ name: '', price: 0 }, { name: '', price: 0 }],
-    });
-    showToast(`Modifier Group "${newGroup.name}" created!`);
+    try {
+      const saved = await createModifierGroup(
+        {
+          name: newModGroup.name.trim(),
+          required: !!newModGroup.required,
+          minSelect: Number(newModGroup.minSelect) || 0,
+          maxSelect: Number(newModGroup.maxSelect) || validOptions.length,
+          options: validOptions,
+        },
+        token
+      );
+      setCustomModifiers((prev) => [saved, ...prev]);
+      setShowAddModifierModal(false);
+      setNewModGroup({
+        name: '',
+        required: false,
+        minSelect: 0,
+        maxSelect: 3,
+        options: [{ name: '', price: 0 }, { name: '', price: 0 }],
+      });
+      showToast(`Modifier Group "${saved.name}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to create modifier group');
+    }
   };
 
-  const handleToggleModifierStatus = (id) => {
-    setCustomModifiers((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, status: m.status === 'Active' ? 'Inactive' : 'Active' } : m))
-    );
-    showToast('Modifier group status updated!');
+  const handleToggleModifierStatus = async (id) => {
+    try {
+      const updated = await toggleModifierGroupStatus(id, token);
+      setCustomModifiers((prev) => prev.map((m) => (String(m.id || m._id) === String(id) ? updated : m)));
+      showToast('Modifier group status updated!');
+    } catch (err) {
+      alert(err.message || 'Failed to update modifier group');
+    }
   };
 
-  const handleDeleteModifier = (id) => {
+  const handleDeleteModifier = async (id) => {
     if (!window.confirm('Delete this modifier group?')) return;
-    setCustomModifiers((prev) => prev.filter((m) => m.id !== id));
-    showToast('Modifier group deleted.');
+    try {
+      await deleteModifierGroup(id, token);
+      setCustomModifiers((prev) => prev.filter((m) => String(m.id || m._id) !== String(id)));
+      showToast('Modifier group deleted.');
+    } catch (err) {
+      alert(err.message || 'Failed to delete modifier group');
+    }
   };
 
   // =========================================================================
@@ -727,43 +698,56 @@ export default function ItemsManager({
     });
   }, [customDiscounts, discountStatusFilter, discountTypeFilter, discountSearch]);
 
-  const handleCreateDiscount = (e) => {
+  const handleCreateDiscount = async (e) => {
     e.preventDefault();
     if (!newDiscount.title.trim()) return;
-    const newEntry = {
-      id: `${newDiscount.type === 'Charge' ? 'chg' : 'dsc'}_${Date.now()}`,
-      title: newDiscount.title.trim(),
-      type: newDiscount.type,
-      calculation: newDiscount.calculation,
-      value: Number(newDiscount.value) || 0,
-      appliesTo: newDiscount.appliesTo || 'All Items',
-      minOrderAmount: Number(newDiscount.minOrderAmount) || 0,
-      status: 'Active',
-    };
-    setCustomDiscounts((prev) => [...prev, newEntry]);
-    setShowAddDiscountModal(false);
-    setNewDiscount({
-      title: '',
-      type: 'Discount',
-      calculation: 'Percentage',
-      value: 10,
-      appliesTo: 'All Items',
-      minOrderAmount: 0,
-    });
-    showToast(`${newEntry.type} "${newEntry.title}" created!`);
+    try {
+      const saved = await createDiscountRule(
+        {
+          title: newDiscount.title.trim(),
+          type: newDiscount.type,
+          calculation: newDiscount.calculation,
+          value: Number(newDiscount.value) || 0,
+          appliesTo: newDiscount.appliesTo || 'All Items',
+          minOrderAmount: Number(newDiscount.minOrderAmount) || 0,
+        },
+        token
+      );
+      setCustomDiscounts((prev) => [saved, ...prev]);
+      setShowAddDiscountModal(false);
+      setNewDiscount({
+        title: '',
+        type: 'Discount',
+        calculation: 'Percentage',
+        value: 10,
+        appliesTo: 'All Items',
+        minOrderAmount: 0,
+      });
+      showToast(`${saved.type} "${saved.title}" saved to database!`);
+    } catch (err) {
+      alert(err.message || 'Failed to save rule');
+    }
   };
 
-  const handleToggleDiscountStatus = (id) => {
-    setCustomDiscounts((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, status: d.status === 'Active' ? 'Inactive' : 'Active' } : d))
-    );
-    showToast('Status updated!');
+  const handleToggleDiscountStatus = async (id) => {
+    try {
+      const updated = await toggleDiscountRuleStatus(id, token);
+      setCustomDiscounts((prev) => prev.map((d) => (String(d.id || d._id) === String(id) ? updated : d)));
+      showToast('Status updated!');
+    } catch (err) {
+      alert(err.message || 'Failed to update status');
+    }
   };
 
-  const handleDeleteDiscount = (id) => {
+  const handleDeleteDiscount = async (id) => {
     if (!window.confirm('Delete this discount/charge?')) return;
-    setCustomDiscounts((prev) => prev.filter((d) => d.id !== id));
-    showToast('Record deleted.');
+    try {
+      await deleteDiscountRule(id, token);
+      setCustomDiscounts((prev) => prev.filter((d) => String(d.id || d._id) !== String(id)));
+      showToast('Record deleted.');
+    } catch (err) {
+      alert(err.message || 'Failed to delete record');
+    }
   };
 
   // =========================================================================
@@ -772,149 +756,192 @@ export default function ItemsManager({
   const [recipeCategoryFilter, setRecipeCategoryFilter] = useState('All');
   const [recipeSearch, setRecipeSearch] = useState('');
   const [showAddRecipeModal, setShowAddRecipeModal] = useState(false);
+  const [editingRecipe, setEditingRecipe] = useState(null);
+  const [recipeSaving, setRecipeSaving] = useState(false);
+  const [recipeModalError, setRecipeModalError] = useState('');
+
+  const buildDefaultIngredientRow = useCallback(() => {
+    const firstProd = products?.[0];
+    if (!firstProd) {
+      return { productId: '', ingredientName: '', quantity: 100, unit: 'g' };
+    }
+    const compatUnits = getCompatibleRecipeUnits(firstProd.unit || 'piece');
+    return {
+      productId: String(firstProd._id || firstProd.id),
+      ingredientName: firstProd.name,
+      quantity: compatUnits[0] === 'piece' ? 1 : 100,
+      unit: compatUnits[0],
+    };
+  }, [products]);
+
   const [newRecipe, setNewRecipe] = useState({
     dishName: '',
-    category: 'Dessert',
-    yieldPortions: 1,
-    preparationTime: '10 mins',
-    sellingPrice: 180,
-    ingredients: [
-      { name: 'Flour / Base', qty: 100, uom: 'GMS', cost: 12.0 },
-      { name: 'Sugar / Sweetener', qty: 30, uom: 'GMS', cost: 4.5 },
-    ],
+    category: 'Main Course',
+    sellingPrice: 150,
+    image: '',
+    instructions: '',
+    status: 'Active',
+    ingredients: [{ productId: '', ingredientName: '', quantity: 100, unit: 'g' }],
   });
+
+  const openCreateRecipeModal = () => {
+    setEditingRecipe(null);
+    setRecipeModalError('');
+    setNewRecipe({
+      dishName: '',
+      category: 'Main Course',
+      sellingPrice: 150,
+      image: '',
+      instructions: '',
+      status: 'Active',
+      ingredients: [buildDefaultIngredientRow()],
+    });
+    setShowAddRecipeModal(true);
+  };
+
+  const openEditRecipeModal = (recipe) => {
+    setEditingRecipe(recipe);
+    setRecipeModalError('');
+    const mappedIngs =
+      Array.isArray(recipe.ingredients) && recipe.ingredients.length > 0
+        ? recipe.ingredients.map((ing) => ({
+            productId: String(ing.productId || ''),
+            ingredientName: ing.ingredientName || ing.name || '',
+            quantity: Number(ing.quantity ?? ing.qty ?? 1),
+            unit: normalizeRecipeUnit(ing.unit || ing.uom || 'g'),
+          }))
+        : [buildDefaultIngredientRow()];
+
+    setNewRecipe({
+      dishName: recipe.dishName || '',
+      category: recipe.category || 'Main Course',
+      sellingPrice: Number(recipe.sellingPrice ?? 0),
+      image: recipe.image || '',
+      instructions: recipe.instructions || '',
+      status: recipe.status === 'Inactive' ? 'Inactive' : 'Active',
+      ingredients: mappedIngs,
+    });
+    setShowAddRecipeModal(true);
+  };
+
+  const recipeCategories = useMemo(() => {
+    const set = new Set();
+    customRecipes.forEach((r) => {
+      if (r.category) set.add(r.category);
+    });
+    return ['All', ...Array.from(set)];
+  }, [customRecipes]);
 
   const filteredRecipes = useMemo(() => {
     return customRecipes.filter((r) => {
       if (recipeCategoryFilter !== 'All' && r.category !== recipeCategoryFilter) return false;
-      if (recipeSearch.trim() && !r.dishName.toLowerCase().includes(recipeSearch.toLowerCase())) return false;
+      if (
+        recipeSearch.trim() &&
+        !String(r.dishName || '')
+          .toLowerCase()
+          .includes(recipeSearch.toLowerCase())
+      ) {
+        return false;
+      }
       return true;
     });
   }, [customRecipes, recipeCategoryFilter, recipeSearch]);
 
-  const handleCreateRecipe = (e) => {
+  const handleSaveRecipe = async (e) => {
     e.preventDefault();
-    if (!newRecipe.dishName.trim()) return;
+    setRecipeModalError('');
+
+    if (!newRecipe.dishName.trim()) {
+      setRecipeModalError('Recipe name is required.');
+      return;
+    }
+
     const validIngredients = newRecipe.ingredients
-      .filter((i) => i.name && i.name.trim())
-      .map((i) => ({
-        name: i.name.trim(),
-        qty: Number(i.qty) || 0,
-        uom: i.uom || 'GMS',
-        cost: Number(i.cost) || 0,
-      }));
-    const totalCost = validIngredients.reduce((acc, curr) => acc + curr.cost, 0);
-    const sellingPrice = Number(newRecipe.sellingPrice) || 100;
-    const foodCostPercent = sellingPrice > 0 ? Number(((totalCost / sellingPrice) * 100).toFixed(1)) : 0;
+      .filter((i) => i.productId && Number(i.quantity) > 0)
+      .map((i) => {
+        const prod = products.find((p) => String(p._id || p.id) === String(i.productId));
+        return {
+          productId: i.productId,
+          ingredientName: prod?.name || i.ingredientName || '',
+          quantity: Number(i.quantity),
+          unit: normalizeRecipeUnit(i.unit || 'g'),
+        };
+      });
 
-    const newR = {
-      id: `rec_${Date.now()}`,
-      dishName: newRecipe.dishName.trim(),
-      category: newRecipe.category,
-      yieldPortions: Number(newRecipe.yieldPortions) || 1,
-      preparationTime: newRecipe.preparationTime || '10 mins',
-      costPerPortion: totalCost,
-      sellingPrice,
-      foodCostPercent,
-      ingredients: validIngredients,
-      status: 'Active',
-    };
-    setCustomRecipes((prev) => [...prev, newR]);
-    setShowAddRecipeModal(false);
-    setNewRecipe({
-      dishName: '',
-      category: 'Dessert',
-      yieldPortions: 1,
-      preparationTime: '10 mins',
-      sellingPrice: 180,
-      ingredients: [
-        { name: 'Flour / Base', qty: 100, uom: 'GMS', cost: 12.0 },
-        { name: 'Sugar / Sweetener', qty: 30, uom: 'GMS', cost: 4.5 },
-      ],
-    });
-    showToast(`Recipe for "${newR.dishName}" saved!`);
+    if (validIngredients.length === 0) {
+      setRecipeModalError('Please select at least one inventory ingredient with quantity greater than 0.');
+      return;
+    }
+
+    setRecipeSaving(true);
+    try {
+      const payload = {
+        dishName: newRecipe.dishName.trim(),
+        category: String(newRecipe.category || 'Main Course').trim(),
+        sellingPrice: Number(newRecipe.sellingPrice) || 0,
+        image: String(newRecipe.image || '').trim(),
+        instructions: String(newRecipe.instructions || '').trim(),
+        status: newRecipe.status === 'Inactive' ? 'Inactive' : 'Active',
+        ingredients: validIngredients,
+      };
+
+      if (editingRecipe) {
+        const updated = await updateRecipe(editingRecipe._id || editingRecipe.id, payload, token);
+        setCustomRecipes((prev) =>
+          prev.map((r) =>
+            String(r._id || r.id) === String(editingRecipe._id || editingRecipe.id) ? updated : r
+          )
+        );
+        showToast(`Recipe "${updated.dishName}" updated.`);
+      } else {
+        const created = await createRecipe(payload, token);
+        setCustomRecipes((prev) => [created, ...prev]);
+        showToast(`Recipe "${created.dishName}" saved to database!`);
+      }
+
+      setShowAddRecipeModal(false);
+      setEditingRecipe(null);
+      if (onRecipesChanged) onRecipesChanged();
+    } catch (err) {
+      setRecipeModalError(err.message || 'Failed to save recipe.');
+    } finally {
+      setRecipeSaving(false);
+    }
   };
 
-  const handleToggleRecipeStatus = (id) => {
-    setCustomRecipes((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: r.status === 'Active' ? 'Inactive' : 'Active' } : r))
-    );
-    showToast('Recipe status updated!');
+  const handleToggleRecipeStatus = async (recipe) => {
+    const id = recipe._id || recipe.id;
+    const nextStatus = recipe.status === 'Active' ? 'Inactive' : 'Active';
+    try {
+      const updated = await toggleRecipeStatus(id, nextStatus, token);
+      setCustomRecipes((prev) =>
+        prev.map((r) => (String(r._id || r.id) === String(id) ? updated : r))
+      );
+      showToast(`Recipe "${updated.dishName}" marked as ${updated.status}.`);
+      if (onRecipesChanged) onRecipesChanged();
+    } catch (err) {
+      showToast(`Error: ${err.message || 'Could not update recipe status'}`);
+    }
   };
 
-  const handleDeleteRecipe = (id) => {
-    if (!window.confirm('Delete this recipe?')) return;
-    setCustomRecipes((prev) => prev.filter((r) => r.id !== id));
-    showToast('Recipe deleted.');
+  const handleDeleteRecipe = async (recipe) => {
+    const id = recipe._id || recipe.id;
+    if (!window.confirm(`Delete recipe "${recipe.dishName}" permanently?`)) return;
+    try {
+      await deleteRecipe(id, token);
+      setCustomRecipes((prev) => prev.filter((r) => String(r._id || r.id) !== String(id)));
+      showToast(`Recipe "${recipe.dishName}" deleted.`);
+      if (onRecipesChanged) onRecipesChanged();
+    } catch (err) {
+      showToast(`Error: ${err.message || 'Could not delete recipe'}`);
+    }
   };
 
   // =========================================================================
   // VIEW 10: MENU IMPORT (AI) STATE & HANDLERS
   // =========================================================================
-  const [aiMenuRawText, setAiMenuRawText] = useState(
-    `Belgian Chocolate Waffle - Rs. 180 | Rich dark chocolate with crispy waffle
-Nutella Cheesecake Slice - Rs. 220 | Cream cheese with hazelnut spread
-Iced Caramel Macchiato - Rs. 160 | Chilled espresso, fresh milk & caramel
-Sizzling Brownie Sundae - Rs. 240 | Walnut brownie with vanilla ice cream
-Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
-  );
-  const [extractedAiItems, setExtractedAiItems] = useState([
-    {
-      id: 'ai_1',
-      name: 'Belgian Chocolate Waffle',
-      category: 'Dessert',
-      price: 180,
-      mrp: 200,
-      foodType: 'Vegetarian',
-      description: 'Rich dark chocolate with crispy waffle',
-      confidence: 99,
-      status: 'Ready',
-    },
-    {
-      id: 'ai_2',
-      name: 'Nutella Cheesecake Slice',
-      category: 'Dessert',
-      price: 220,
-      mrp: 250,
-      foodType: 'Vegetarian',
-      description: 'Cream cheese with hazelnut spread',
-      confidence: 98,
-      status: 'Ready',
-    },
-    {
-      id: 'ai_3',
-      name: 'Iced Caramel Macchiato',
-      category: 'Drink',
-      price: 160,
-      mrp: 180,
-      foodType: 'Vegetarian',
-      description: 'Chilled espresso, fresh milk & caramel',
-      confidence: 99,
-      status: 'Ready',
-    },
-    {
-      id: 'ai_4',
-      name: 'Sizzling Brownie Sundae',
-      category: 'Dessert',
-      price: 240,
-      mrp: 280,
-      foodType: 'Vegetarian',
-      description: 'Walnut brownie with vanilla ice cream',
-      confidence: 97,
-      status: 'Ready',
-    },
-    {
-      id: 'ai_5',
-      name: 'Biscoff Thickshake',
-      category: 'Drink',
-      price: 190,
-      mrp: 220,
-      foodType: 'Vegetarian',
-      description: 'Lotus biscoff blended gourmet shake',
-      confidence: 98,
-      status: 'Ready',
-    },
-  ]);
+  const [aiMenuRawText, setAiMenuRawText] = useState('');
+  const [extractedAiItems, setExtractedAiItems] = useState([]);
   const [isAiExtracting, setIsAiExtracting] = useState(false);
 
   const handleExtractAiMenu = () => {
@@ -1032,9 +1059,11 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
             if (onProductCreated) onProductCreated(savedProduct);
             showToast(`Item "${savedProduct.name}" created successfully!`);
           }
+          loadMasterDataFromDb();
           setShowAddProductModal(false);
           setEditingProduct(null);
         }}
+        onMasterDataChanged={loadMasterDataFromDb}
         existingCategories={customCategories}
         existingBrands={customBrands}
         existingUnits={customUnits}
@@ -2279,20 +2308,6 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
                   Paste item names, descriptions, and prices in any format. Our AI extracts them automatically.
                 </p>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAiMenuRawText(
-                      `Truffle Dark Chocolate Mousse - ₹210 | Rich Belgian ganache with hazelnut crunch\nClassic Strawberry Cheesecake - ₹230 | New York style with fresh berries\nMatcha Mint Frappe - ₹180 | Japanese ceremonial matcha with mint & cream\nCold Brew Tonic - ₹150 | Sparkling craft cold brew with citrus zest\nNutella Stuffed Croissant - ₹160 | Flaky butter pastry filled with warm Nutella`
-                    )
-                  }
-                  className="cursor-pointer text-xs font-bold text-orange-600 hover:text-orange-700 bg-orange-50 px-3 py-1.5 rounded-xl border border-orange-200/60"
-                >
-                  Load Sample Menu
-                </button>
-              </div>
             </div>
 
             <div className="relative">
@@ -2826,13 +2841,26 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
 
             <button
               type="button"
-              onClick={() => setShowAddRecipeModal(true)}
+              onClick={openCreateRecipeModal}
               className="cursor-pointer inline-flex items-center gap-1.5 rounded-md bg-orange-500 hover:bg-orange-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors self-start sm:self-auto"
             >
               <span className="text-sm font-bold">+</span>
               <span>New Recipe</span>
             </button>
           </div>
+
+          {recipeError && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 flex items-center justify-between gap-2">
+              <span>{recipeError}</span>
+              <button
+                type="button"
+                onClick={loadRecipesFromDb}
+                className="text-rose-800 underline font-semibold cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* 3 Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2856,43 +2884,30 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
             </div>
 
             <div className="bg-white rounded-lg p-3.5 border border-slate-200 shadow-xs">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">High Margin Items (&gt;70%)</div>
+              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Active &amp; In Stock</div>
               <div className="text-xl font-bold text-slate-900 mt-1">
-                {customRecipes.filter((r) => r.foodCostPercent <= 30).length}
+                {customRecipes.filter((r) => r.status === 'Active' && r.isAvailable !== false).length}
               </div>
             </div>
           </div>
 
-          {/* Search */}
+          {/* Search & Category Filter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-            <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-md border border-slate-200 w-fit">
-              <button
-                type="button"
-                onClick={() => setRecipeCategoryFilter('All')}
-                className={`cursor-pointer rounded px-3 py-1 text-xs font-medium transition-colors ${
-                  recipeCategoryFilter === 'All' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecipeCategoryFilter('Dessert')}
-                className={`cursor-pointer rounded px-3 py-1 text-xs font-medium transition-colors ${
-                  recipeCategoryFilter === 'Dessert' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Dessert
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecipeCategoryFilter('Drink')}
-                className={`cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
-                  recipeCategoryFilter === 'Drink' ? 'bg-[#0B1528] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Drink
-              </button>
+            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 rounded-md border border-slate-200 w-fit">
+              {recipeCategories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setRecipeCategoryFilter(cat)}
+                  className={`cursor-pointer rounded px-3 py-1 text-xs font-medium transition-colors ${
+                    recipeCategoryFilter === cat
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
 
             <div className="relative">
@@ -2910,83 +2925,150 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
           </div>
 
           {/* Recipes Table */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
             <div className="overflow-x-auto scrollbar-thin">
               <table className="w-full border-collapse text-left whitespace-nowrap">
                 <thead>
-                  <tr className="border-b border-slate-100 bg-slate-50/50 text-[11px] font-extrabold text-slate-400 tracking-wider">
-                    <th className="py-3 px-4">DISH &amp; RECIPE</th>
-                    <th className="py-3 px-4">CATEGORY</th>
-                    <th className="py-3 px-4">INGREDIENTS / BOM</th>
-                    <th className="py-3 px-4">COST / PORTION</th>
-                    <th className="py-3 px-4">SELLING PRICE</th>
-                    <th className="py-3 px-4">FOOD COST %</th>
-                    <th className="py-3 px-4">STATUS</th>
-                    <th className="py-3 px-4 text-right">ACTIONS</th>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Dish &amp; Recipe</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Inventory Ingredients</th>
+                    <th className="py-3 px-4">Cost</th>
+                    <th className="py-3 px-4">Selling Price</th>
+                    <th className="py-3 px-4">Margin / Food Cost</th>
+                    <th className="py-3 px-4">POS Stock</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {filteredRecipes.length === 0 ? (
+                  {recipesLoading ? (
                     <tr>
-                      <td colSpan="8" className="py-12 text-center text-slate-400 font-medium">
-                        No recipes configured yet
+                      <td colSpan="9" className="py-12 text-center text-slate-500 font-medium">
+                        Loading saved recipes...
+                      </td>
+                    </tr>
+                  ) : filteredRecipes.length === 0 ? (
+                    <tr>
+                      <td colSpan="9" className="py-12 text-center text-slate-400 font-medium">
+                        No recipes saved yet. Click &quot;+ New Recipe&quot; to link inventory ingredients to a sellable POS dish.
                       </td>
                     </tr>
                   ) : (
-                    filteredRecipes.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
-                        <td className="py-3 px-4 font-bold text-slate-900">
-                          <div>{r.dishName}</div>
-                          <div className="text-[11px] font-normal text-slate-400">Yield: {r.yieldPortions} portion | Prep: {r.preparationTime}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                            {r.category}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap gap-1 max-w-sm">
-                            {r.ingredients.map((ing, i) => (
-                              <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-50 border border-slate-200/60 text-[10px] font-medium text-slate-600">
-                                {ing.name} ({ing.qty} {ing.uom})
+                    filteredRecipes.map((r) => {
+                      const rid = r._id || r.id;
+                      const cost = Number(r.calculatedCost ?? r.costPerPortion ?? 0);
+                      const margin = Number(r.profitMargin ?? Number(r.sellingPrice || 0) - cost);
+                      const fcPct = Number(r.foodCostPercent ?? (r.sellingPrice > 0 ? (cost / r.sellingPrice) * 100 : 0));
+                      return (
+                        <tr key={rid} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            <div className="flex items-center gap-2.5">
+                              {r.image ? (
+                                <img
+                                  src={r.image}
+                                  alt={r.dishName}
+                                  className="h-9 w-9 rounded-md object-cover border border-slate-200 shrink-0"
+                                />
+                              ) : (
+                                <div className="h-9 w-9 rounded-md bg-orange-50 border border-orange-200/70 flex items-center justify-center text-xs font-bold text-orange-600 shrink-0">
+                                  {(r.dishName || 'R').slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div>
+                                <div className="font-bold text-slate-900">{r.dishName}</div>
+                                {r.instructions && (
+                                  <div className="text-[11px] font-normal text-slate-400 truncate max-w-[200px]">
+                                    {r.instructions}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                              {r.category}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap gap-1 max-w-sm">
+                              {(r.ingredients || []).map((ing, i) => (
+                                <span
+                                  key={i}
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-medium ${
+                                    ing.inventoryFound === false || (ing.servingsPossible !== null && ing.servingsPossible <= 0)
+                                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                                  }`}
+                                >
+                                  {ing.ingredientName || ing.name} ({ing.quantity ?? ing.qty} {ing.unit || ing.uom})
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-700">₹{cost.toFixed(2)}</td>
+                          <td className="py-3 px-4 font-bold text-slate-900">₹{Number(r.sellingPrice || 0).toFixed(2)}</td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-800">₹{margin.toFixed(2)}</div>
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold mt-0.5 ${
+                                fcPct <= 30
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : fcPct <= 45
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {fcPct.toFixed(1)}% cost
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            {r.maxServings === null || r.maxServings === undefined ? (
+                              <span className="text-slate-500 font-medium">Available</span>
+                            ) : r.maxServings > 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                {r.maxServings} servings
                               </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-700">₹{r.costPerPortion.toFixed(2)}</td>
-                        <td className="py-3 px-4 font-black text-slate-900">₹{r.sellingPrice}</td>
-                        <td className="py-3 px-4">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            r.foodCostPercent <= 25 ? 'bg-emerald-50 text-emerald-700' : r.foodCostPercent <= 35 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'
-                          }`}>
-                            {r.foodCostPercent}% Cost
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleRecipeStatus(r.id)}
-                            className={`cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all ${
-                              r.status === 'Active'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-                                : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                            }`}
-                          >
-                            {r.status === 'Active' ? '✓ Active' : '✕ Inactive'}
-                          </button>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecipe(r.id)}
-                            className="cursor-pointer text-slate-400 hover:text-rose-600 p-1 text-xs"
-                            title="Delete"
-                          >
-                            🗑
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                                Out of stock
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleRecipeStatus(r)}
+                              className={`cursor-pointer inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all ${
+                                r.status === 'Active'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${r.status === 'Active' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                              {r.status}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditRecipeModal(r)}
+                              className="cursor-pointer text-xs font-medium text-slate-600 hover:text-orange-600 px-2 py-1 rounded border border-slate-200 hover:border-orange-300"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRecipe(r)}
+                              className="cursor-pointer text-xs font-medium text-rose-600 hover:text-rose-700 px-2 py-1 rounded border border-slate-200 hover:border-rose-300"
+                              title="Delete"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -3427,159 +3509,292 @@ Biscoff Thickshake - Rs. 190 | Lotus biscoff blended gourmet shake`
       {/* ============================================================== */}
       {showAddRecipeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">New Recipe &amp; BOM</h3>
-              <button type="button" onClick={() => setShowAddRecipeModal(false)} className="text-slate-400 p-1">✕</button>
-            </div>
-            <form onSubmit={handleCreateRecipe} className="space-y-3.5">
+          <div className="bg-white rounded-lg w-full max-w-2xl p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Dish Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={newRecipe.dishName}
-                  onChange={(e) => setNewRecipe({ ...newRecipe, dishName: e.target.value })}
-                  placeholder="e.g. Belgian Chocolate Waffle"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                <h3 className="text-base font-bold text-slate-900">
+                  {editingRecipe ? `Edit Recipe: ${editingRecipe.dishName}` : 'New Recipe'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Select ingredients from inventory so POS sales automatically deduct exact stock quantities.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddRecipeModal(false);
+                  setEditingRecipe(null);
+                }}
+                className="text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {recipeModalError && (
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {recipeModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveRecipe} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Recipe Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newRecipe.dishName}
+                    onChange={(e) => setNewRecipe({ ...newRecipe, dishName: e.target.value })}
+                    placeholder="e.g. Chicken Burger"
+                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Category *</label>
+                  <input
+                    type="text"
+                    required
+                    list="recipe-category-suggestions"
+                    value={newRecipe.category}
+                    onChange={(e) => setNewRecipe({ ...newRecipe, category: e.target.value })}
+                    placeholder="e.g. Main Course, Burger, Dessert"
+                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  />
+                  <datalist id="recipe-category-suggestions">
+                    <option value="Main Course" />
+                    <option value="Burger" />
+                    <option value="Fast Food" />
+                    <option value="Snacks" />
+                    <option value="Dessert" />
+                    <option value="Drink" />
+                    <option value="Beverages" />
+                  </datalist>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Selling Price (₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    value={newRecipe.sellingPrice}
+                    onChange={(e) => setNewRecipe({ ...newRecipe, sellingPrice: e.target.value })}
+                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Recipe Status</label>
+                  <select
+                    value={newRecipe.status}
+                    onChange={(e) => setNewRecipe({ ...newRecipe, status: e.target.value })}
+                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  >
+                    <option value="Active">Active (Show in POS)</option>
+                    <option value="Inactive">Inactive (Hidden in POS)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Recipe Image URL</label>
+                  <input
+                    type="text"
+                    value={newRecipe.image}
+                    onChange={(e) => setNewRecipe({ ...newRecipe, image: e.target.value })}
+                    placeholder="https://... or /images/..."
+                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Preparation Instructions <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={newRecipe.instructions}
+                  onChange={(e) => setNewRecipe({ ...newRecipe, instructions: e.target.value })}
+                  placeholder="Optional kitchen preparation notes..."
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
-                  <select
-                    value={newRecipe.category}
-                    onChange={(e) => setNewRecipe({ ...newRecipe, category: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                  >
-                    <option value="Dessert">Dessert</option>
-                    <option value="Drink">Drink</option>
-                    <option value="Main Course">Main Course</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Yield Portions</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={newRecipe.yieldPortions}
-                    onChange={(e) => setNewRecipe({ ...newRecipe, yieldPortions: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Selling Price (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newRecipe.sellingPrice}
-                    onChange={(e) => setNewRecipe({ ...newRecipe, sellingPrice: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="space-y-2.5 border-t border-slate-200 pt-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">Ingredients (Bill of Materials)</span>
+                  <span className="text-xs font-bold text-slate-800">
+                    Ingredients from Inventory *
+                  </span>
                   <button
                     type="button"
                     onClick={() =>
                       setNewRecipe({
                         ...newRecipe,
-                        ingredients: [...newRecipe.ingredients, { name: '', qty: 50, uom: 'GMS', cost: 10 }],
+                        ingredients: [...newRecipe.ingredients, buildDefaultIngredientRow()],
                       })
                     }
-                    className="text-xs font-bold text-orange-600 hover:text-orange-700 cursor-pointer"
+                    className="text-xs font-semibold text-orange-600 hover:text-orange-700 cursor-pointer"
                   >
                     + Add Ingredient
                   </button>
                 </div>
 
-                {newRecipe.ingredients.map((ing, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      placeholder="Ingredient (e.g. Cocoa)"
-                      value={ing.name}
-                      onChange={(e) => {
-                        const updated = [...newRecipe.ingredients];
-                        updated[idx].name = e.target.value;
-                        setNewRecipe({ ...newRecipe, ingredients: updated });
-                      }}
-                      className="flex-1 rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Qty"
-                      value={ing.qty}
-                      onChange={(e) => {
-                        const updated = [...newRecipe.ingredients];
-                        updated[idx].qty = e.target.value;
-                        setNewRecipe({ ...newRecipe, ingredients: updated });
-                      }}
-                      className="w-16 rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                    />
-                    <select
-                      value={ing.uom}
-                      onChange={(e) => {
-                        const updated = [...newRecipe.ingredients];
-                        updated[idx].uom = e.target.value;
-                        setNewRecipe({ ...newRecipe, ingredients: updated });
-                      }}
-                      className="w-16 rounded-xl border border-slate-200 p-2 text-xs font-medium"
-                    >
-                      <option value="GMS">GMS</option>
-                      <option value="KG">KG</option>
-                      <option value="ML">ML</option>
-                      <option value="LTR">LTR</option>
-                      <option value="NOS">NOS</option>
-                    </select>
-                    <div className="relative w-20">
-                      <span className="absolute left-2 top-2 text-slate-400 text-xs">₹</span>
+                {products.length === 0 && (
+                  <div className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                    No inventory items found yet. Please add raw ingredients in Items / Inventory first.
+                  </div>
+                )}
+
+                {newRecipe.ingredients.map((ing, idx) => {
+                  const selectedProd = products.find(
+                    (p) => String(p._id || p.id) === String(ing.productId)
+                  );
+                  const compatUnits = selectedProd
+                    ? getCompatibleRecipeUnits(selectedProd.unit || 'piece')
+                    : ['g', 'kg', 'ml', 'litre', 'piece'];
+                  const estIngCost = selectedProd
+                    ? Number(selectedProd.cost || 0) *
+                      convertRecipeQty(ing.quantity, ing.unit, selectedProd.unit || 'piece')
+                    : 0;
+
+                  return (
+                    <div key={idx} className="grid grid-cols-12 items-center gap-2">
+                      <select
+                        required
+                        value={ing.productId}
+                        onChange={(e) => {
+                          const pid = e.target.value;
+                          const prod = products.find((p) => String(p._id || p.id) === String(pid));
+                          const updated = [...newRecipe.ingredients];
+                          const allowed = prod ? getCompatibleRecipeUnits(prod.unit || 'piece') : ['g', 'kg', 'ml', 'litre', 'piece'];
+                          updated[idx] = {
+                            ...updated[idx],
+                            productId: pid,
+                            ingredientName: prod?.name || '',
+                            unit: allowed.includes(updated[idx].unit) ? updated[idx].unit : allowed[0],
+                          };
+                          setNewRecipe({ ...newRecipe, ingredients: updated });
+                        }}
+                        className="col-span-5 h-9 rounded-md border border-slate-300 px-2.5 text-xs font-medium text-slate-800 bg-white"
+                      >
+                        <option value="">Select inventory ingredient...</option>
+                        {products.map((p) => {
+                          const pid = String(p._id || p.id);
+                          return (
+                            <option key={pid} value={pid}>
+                              {p.name} ({Number(p.stockQuantity ?? 0)} {normalizeRecipeUnit(p.unit || 'piece')})
+                            </option>
+                          );
+                        })}
+                      </select>
+
                       <input
                         type="number"
-                        placeholder="Cost"
-                        value={ing.cost}
+                        required
+                        min="0.0001"
+                        step="any"
+                        placeholder="Qty"
+                        value={ing.quantity}
                         onChange={(e) => {
                           const updated = [...newRecipe.ingredients];
-                          updated[idx].cost = e.target.value;
+                          updated[idx] = { ...updated[idx], quantity: e.target.value };
                           setNewRecipe({ ...newRecipe, ingredients: updated });
                         }}
-                        className="w-full rounded-xl border border-slate-200 py-2 pl-5 pr-1 text-xs font-medium"
+                        className="col-span-2 h-9 rounded-md border border-slate-300 px-2.5 text-xs font-medium text-slate-800"
                       />
-                    </div>
-                    {newRecipe.ingredients.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updated = newRecipe.ingredients.filter((_, i) => i !== idx);
+
+                      <select
+                        value={ing.unit}
+                        onChange={(e) => {
+                          const updated = [...newRecipe.ingredients];
+                          updated[idx] = { ...updated[idx], unit: e.target.value };
                           setNewRecipe({ ...newRecipe, ingredients: updated });
                         }}
-                        className="text-slate-400 hover:text-rose-600 text-xs p-1"
+                        className="col-span-2 h-9 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-800 bg-white"
                       >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                ))}
+                        {['g', 'kg', 'ml', 'litre', 'piece'].map((u) => (
+                          <option
+                            key={u}
+                            value={u}
+                            disabled={selectedProd ? !compatUnits.includes(u) : false}
+                          >
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="col-span-2 text-right text-xs font-semibold text-slate-600 pr-1">
+                        ₹{estIngCost.toFixed(2)}
+                      </div>
+
+                      <div className="col-span-1 text-right">
+                        {newRecipe.ingredients.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = newRecipe.ingredients.filter((_, i) => i !== idx);
+                              setNewRecipe({ ...newRecipe, ingredients: updated });
+                            }}
+                            className="text-slate-400 hover:text-rose-600 text-xs p-1 cursor-pointer"
+                            title="Remove ingredient"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddRecipeModal(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#0B1528] text-white text-xs font-bold hover:bg-slate-800"
-                >
-                  Save Recipe
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                <div className="text-xs text-slate-600">
+                  Est. Ingredient Cost:{' '}
+                  <span className="font-bold text-slate-900">
+                    ₹
+                    {newRecipe.ingredients
+                      .reduce((sum, ing) => {
+                        const prod = products.find(
+                          (p) => String(p._id || p.id) === String(ing.productId)
+                        );
+                        if (!prod) return sum;
+                        return (
+                          sum +
+                          Number(prod.cost || 0) *
+                            convertRecipeQty(ing.quantity, ing.unit, prod.unit || 'piece')
+                        );
+                      }, 0)
+                      .toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddRecipeModal(false);
+                      setEditingRecipe(null);
+                    }}
+                    className="px-4 py-2 rounded-md border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={recipeSaving}
+                    className="px-5 py-2 rounded-md bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {recipeSaving
+                      ? 'Saving...'
+                      : editingRecipe
+                        ? 'Update Recipe'
+                        : 'Save Recipe'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

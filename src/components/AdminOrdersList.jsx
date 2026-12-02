@@ -389,7 +389,20 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
       <AdminOrderDetailsModal
         order={inspectingOrder}
         isOpen={Boolean(inspectingOrder)}
+        token={token}
         onClose={() => setInspectingOrder(null)}
+        onOrderUpdated={(updatedOrder) => {
+          if (updatedOrder) {
+            setInspectingOrder(updatedOrder);
+            setOrders((prev) =>
+              prev.map((o) =>
+                (o._id || o.orderNumber) === (updatedOrder._id || updatedOrder.orderNumber)
+                  ? updatedOrder
+                  : o
+              )
+            );
+          }
+        }}
         onReprintKOT={(ord) => {
           setInspectingOrder(null);
           if (onSelectOrderToReprint) {

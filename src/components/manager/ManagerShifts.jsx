@@ -152,7 +152,7 @@ export default function ManagerShifts({ token }) {
 
       {/* Open Shift Modal */}
       {showOpenModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="bg-white rounded-lg p-5 w-full max-w-md shadow-xl border border-slate-200">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Open New Cash Register Shift</h3>
             <form onSubmit={handleOpenShift} className="space-y-3 text-xs">
@@ -190,7 +190,7 @@ export default function ManagerShifts({ token }) {
 
       {/* Close Shift Modal */}
       {showCloseModal && currentShift && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="bg-white rounded-lg p-5 w-full max-w-md shadow-xl border border-slate-200">
             <h3 className="text-sm font-semibold text-slate-900 mb-1">Close Shift Reconciliation</h3>
             <p className="text-xs text-slate-500 mb-3">Count the physical cash in drawer and record actual total.</p>

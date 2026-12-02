@@ -50,17 +50,7 @@ export default function ManagerCustomers({ token }) {
       }
     });
 
-    // Provide default sample customers if no saved orders with customer phones yet
     const entries = Object.values(customerMap);
-    if (entries.length === 0) {
-      return [
-        { id: 'c1', name: 'Kasim Shaikh', phone: '+91 98201 44521', ordersCount: 8, totalSpent: 2640, lastOrderDate: new Date().toISOString(), servicePref: 'Dine in' },
-        { id: 'c2', name: 'Ayaan Patel', phone: '+91 98334 11290', ordersCount: 5, totalSpent: 1850, lastOrderDate: new Date(Date.now() - 86400000).toISOString(), servicePref: 'Takeaway' },
-        { id: 'c3', name: 'Fatima Zoya', phone: '+91 91672 90812', ordersCount: 12, totalSpent: 4920, lastOrderDate: new Date(Date.now() - 172800000).toISOString(), servicePref: 'Home Delivery' },
-        { id: 'c4', name: 'Rohan Sharma', phone: '+91 99200 88712', ordersCount: 3, totalSpent: 980, lastOrderDate: new Date(Date.now() - 259200000).toISOString(), servicePref: 'Dine in' },
-        { id: 'c5', name: 'Zoya Khan', phone: '+91 98192 33412', ordersCount: 6, totalSpent: 2190, lastOrderDate: new Date(Date.now() - 345600000).toISOString(), servicePref: 'Takeaway' },
-      ];
-    }
 
     return entries.map((c) => {
       let tier = 'Bronze';

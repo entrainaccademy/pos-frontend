@@ -13,7 +13,29 @@ import ManagerCustomers from './ManagerCustomers';
 import MenuManagement from '../MenuManagement';
 import ItemsManager from '../items/ItemsManager';
 import AdminUserManagement from '../AdminUserManagement';
+import MyProfilePage from '../account/MyProfilePage';
+import SettingsPage from '../account/SettingsPage';
+import BillingPage from '../account/BillingPage';
+import HelpCenterPage from '../account/HelpCenterPage';
+import SupportPage from '../account/SupportPage';
 import { fetchManagerStats } from '../../services/api';
+
+// Account & Management Route Maps
+export const ACCOUNT_ROUTES = {
+  '/profile': 'profile',
+  '/settings': 'settings',
+  '/billing': 'billing',
+  '/help': 'help',
+  '/support': 'support',
+};
+
+export const TAB_TO_ACCOUNT_ROUTE = {
+  profile: '/profile',
+  settings: '/settings',
+  billing: '/billing',
+  help: '/help',
+  support: '/support',
+};
 
 // Items Route Maps for direct URL access, refresh & history navigation
 export const ITEMS_ROUTES = {
@@ -69,6 +91,9 @@ export const TAB_TO_INVENTORY_ROUTE = {
 export const getTabFromPath = () => {
   if (typeof window === 'undefined') return 'overview';
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (ACCOUNT_ROUTES[path]) {
+    return ACCOUNT_ROUTES[path];
+  }
   if (ITEMS_ROUTES[path]) {
     return ITEMS_ROUTES[path];
   }
@@ -84,6 +109,7 @@ export default function ManagerDashboard({
   products = [],
   onProductCreated,
   onProductUpdated,
+  onRecipesChanged,
   onSwitchToPOS,
   onLogout,
   onReprintOrder,
@@ -196,8 +222,14 @@ export default function ManagerDashboard({
     const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
     const isTargetItems = !!TAB_TO_ITEMS_ROUTE[tab] || (customPath && Object.values(TAB_TO_ITEMS_ROUTE).includes(customPath));
     const isTargetInventory = !!TAB_TO_INVENTORY_ROUTE[tab] || (customPath && Object.values(TAB_TO_INVENTORY_ROUTE).includes(customPath));
+    const isTargetAccount = !!TAB_TO_ACCOUNT_ROUTE[tab] || (customPath && Object.values(TAB_TO_ACCOUNT_ROUTE).includes(customPath));
 
-    if (isTargetItems) {
+    if (isTargetAccount) {
+      const targetPath = customPath || TAB_TO_ACCOUNT_ROUTE[tab];
+      if (currentPath !== targetPath) {
+        window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
+      }
+    } else if (isTargetItems) {
       const targetPath = customPath || TAB_TO_ITEMS_ROUTE[tab];
       if (currentPath !== targetPath) {
         window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
@@ -208,8 +240,8 @@ export default function ManagerDashboard({
         window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
       }
     } else {
-      if (INVENTORY_ROUTES[currentPath] || ITEMS_ROUTES[currentPath]) {
-        window.history.pushState({ tab, subTab: childSubTab }, '', '/manager');
+      if (INVENTORY_ROUTES[currentPath] || ITEMS_ROUTES[currentPath] || ACCOUNT_ROUTES[currentPath]) {
+        window.history.pushState({ tab, subTab: childSubTab }, '', '/dashboard');
       }
     }
   }, [loadStats]);
@@ -366,6 +398,7 @@ export default function ManagerDashboard({
             onNavigateTab={handleNavigateTab}
             onProductCreated={onProductCreated}
             onProductUpdated={onProductUpdated}
+            onRecipesChanged={onRecipesChanged}
             userName={managerUser?.name || 'Kasim'}
           />
         </div>
@@ -455,12 +488,42 @@ export default function ManagerDashboard({
         <ManagerReports token={token} />
       )}
 
-      {/* 11. SETTINGS */}
+      {/* 11. MY PROFILE */}
+      {activeTab === 'profile' && (
+        <MyProfilePage
+          token={effectiveToken}
+          currentUser={managerUser}
+          onLogout={onLogout}
+        />
+      )}
+
+      {/* 12. SETTINGS */}
       {activeTab === 'settings' && (
-        <ManagerSettings
-          token={token}
-          managerUser={managerUser}
-          settings={settings}
+        <SettingsPage
+          token={effectiveToken}
+          user={managerUser}
+        />
+      )}
+
+      {/* 13. BILLING & SUBSCRIPTION */}
+      {activeTab === 'billing' && (
+        <BillingPage
+          token={effectiveToken}
+        />
+      )}
+
+      {/* 14. HELP CENTER */}
+      {activeTab === 'help' && (
+        <HelpCenterPage
+          onNavigate={handleNavigateTab}
+        />
+      )}
+
+      {/* 15. CONTACT SUPPORT */}
+      {activeTab === 'support' && (
+        <SupportPage
+          token={effectiveToken}
+          user={managerUser}
         />
       )}
 

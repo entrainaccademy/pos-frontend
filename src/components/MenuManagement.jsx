@@ -17,19 +17,10 @@ function MenuManagement({
     const prodId = product.id || product._id;
     setTogglingId(prodId);
     try {
-      try {
-        const updated = await toggleProductAvailability(prodId, token);
-        onProductUpdated(updated);
-      } catch (backendErr) {
-        console.warn('Backend toggle unavailable, toggling locally:', backendErr);
-        const fallbackUpdated = {
-          ...product,
-          isAvailable: !product.isAvailable,
-          id: prodId,
-          _id: prodId,
-        };
-        onProductUpdated(fallbackUpdated);
-      }
+      const updated = await toggleProductAvailability(prodId, token);
+      onProductUpdated(updated);
+    } catch (backendErr) {
+      alert(backendErr.message || 'Failed to update product availability in database.');
     } finally {
       setTogglingId(null);
     }

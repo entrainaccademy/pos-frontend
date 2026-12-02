@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import LithosTopNav from '../navigation/LithosTopNav';
+import AskLioModal from '../navigation/AskLioModal';
+import KeyboardShortcutsModal from '../navigation/KeyboardShortcutsModal';
 
 /**
  * Dashboard
@@ -12,7 +15,7 @@ export default function Dashboard({
   onSwitchToPOS,
   onNavigateTab,
   onLogout,
-  brandName = 'LithosPOS',
+  brandName = 'NexPOS',
   activeTab = 'overview',
   children = null,
 }) {
@@ -25,6 +28,7 @@ export default function Dashboard({
   const [showAiModal, setShowAiModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showNotifModal, setShowNotifModal] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Hover-to-expand and Pin state
@@ -53,6 +57,20 @@ export default function Dashboard({
     return () => {
       if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
     };
+  }, []);
+
+  // Global Keyboard Shortcuts (⌘K / Ctrl+K for Ask Lio AI, ? for Shortcuts)
+  useEffect(() => {
+    const handleGlobalKeys = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowAiModal(true);
+      } else if (e.key === '?' && !['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) {
+        setShowShortcutsModal(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeys);
+    return () => window.removeEventListener('keydown', handleGlobalKeys);
   }, []);
 
   // Expandable group state (Strict Requirements 9 & 10)
@@ -427,180 +445,19 @@ export default function Dashboard({
       {/* ============================================================== */}
       {/* 1. TOP HEADER NAVIGATION BAR                                   */}
       {/* ============================================================== */}
-      <header className={`sticky top-0 z-40 flex items-center justify-between border-b px-4 sm:px-6 py-2.5 transition-colors ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200/80 shadow-2xs'}`}>
-        {/* Left: Brand Logo */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="flex items-center gap-2 cursor-pointer group focus:outline-none"
-            title="Open POS Register"
-          >
-            {/* Lithos Style Logo Mark */}
-            <div className="flex items-center gap-1.5">
-              <svg className="w-7 h-7 text-orange-500" viewBox="0 0 32 32" fill="none">
-                <path
-                  d="M6 10C6 7.79086 7.79086 6 10 6H14C16.2091 6 18 7.79086 18 10V12H10C7.79086 12 6 10.2091 6 10Z"
-                  fill="#F97316"
-                />
-                <path
-                  d="M14 16H22C24.2091 16 26 17.7909 26 20C26 22.2091 24.2091 24 22 24H10C7.79086 24 6 22.2091 6 20V16H14Z"
-                  fill="#0F172A"
-                />
-                <circle cx="23" cy="9" r="3" fill="#F97316" />
-              </svg>
-              <span className={`text-xl font-extrabold tracking-tight ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
-                <span className="text-orange-500">pos</span>
-              </span>
-            </div>
-          </button>
-        </div>
-
-        {/* Center: Top Segmented Pill Navigation */}
-        <nav className={`hidden md:flex items-center gap-1 p-1 rounded-full border ${isDarkMode ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-100/80 border-slate-200/60'}`}>
-          {activeTab === 'items' || activeTab.startsWith('items_') ? (
-            <button
-              type="button"
-              className="px-5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer bg-white text-slate-900 shadow-xs relative"
-            >
-              <span>Items</span>
-              <span className="absolute bottom-0.5 left-1/2 transform -translate-x-1/2 w-4 h-0.5 bg-orange-500 rounded-full" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('dashboard');
-                if (onNavigateTab) onNavigateTab('overview');
-              }}
-              className={`px-4 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                activeNavTab === 'dashboard'
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Dashboard
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setActiveNavTab('reports');
-              if (onNavigateTab) onNavigateTab('reports');
-            }}
-            className={`px-4 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-              activeNavTab === 'reports'
-                ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Reports
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveNavTab('ai');
-              setShowAiModal(true);
-            }}
-            className={`px-4 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-              activeNavTab === 'ai'
-                ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            AI Insights
-          </button>
-        </nav>
-
-        {/* Right: Utility Icons */}
-        <div className="flex items-center gap-2">
-          {/* Theme Toggle Button (Sun/Moon) */}
-          <button
-            type="button"
-            onClick={() => setIsDarkMode(!isDarkMode)}
-            className={`h-8 w-8 rounded-md flex items-center justify-center transition-colors cursor-pointer border ${
-              isDarkMode
-                ? 'bg-slate-800 border-slate-700 text-amber-400'
-                : 'bg-white border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-            }`}
-            title="Toggle Light / Dark Mode"
-          >
-            {isDarkMode ? (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-              </svg>
-            ) : (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-              </svg>
-            )}
-          </button>
-
-          {/* Refresh Sales & Metrics Button */}
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              className={`h-9 w-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer ${
-                isDarkMode ? 'hover:bg-slate-800 text-slate-400' : ''
-              }`}
-              title="Refresh Sales & Metrics"
-            >
-              <svg
-                className={`w-4 h-4 ${isLoading ? 'animate-spin text-orange-500' : ''}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-            </button>
-          )}
-
-          {/* Search Icon Button */}
-          <button
-            type="button"
-            onClick={() => setShowSearchModal(true)}
-            className={`h-9 w-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer ${isDarkMode ? 'hover:bg-slate-800 text-slate-400' : ''}`}
-            title="Search Orders or Menu"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-            </svg>
-          </button>
-
-          {/* Notification Bell */}
-          <button
-            type="button"
-            onClick={() => setShowNotifModal(true)}
-            className={`relative h-9 w-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer ${isDarkMode ? 'hover:bg-slate-800 text-slate-400' : ''}`}
-            title="Notifications"
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-            <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-orange-500 ring-2 ring-white" />
-          </button>
-
-          {/* User Profile Avatar */}
-          <div className="relative group">
-            <button
-              type="button"
-              className="flex items-center gap-1.5 focus:outline-none cursor-pointer"
-              title={`${user?.name || 'Kasim'} (${user?.role || 'Manager'})`}
-            >
-              <div className="h-9 w-9 rounded-full overflow-hidden border-2 border-orange-400 bg-orange-100 flex items-center justify-center text-xs font-black text-orange-700 shadow-2xs">
-                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'KA'}
-              </div>
-            </button>
-          </div>
-        </div>
-      </header>
+      <LithosTopNav
+        user={user}
+        activeTab={activeTab}
+        onNavigateTab={onNavigateTab}
+        onSwitchToPOS={onSwitchToPOS}
+        onOpenAi={() => setShowAiModal(true)}
+        onOpenSearch={() => setShowSearchModal(true)}
+        onOpenNotifications={() => setShowNotifModal(true)}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
+        onLogout={onLogout}
+        isDarkMode={isDarkMode}
+        onToggleTheme={() => setIsDarkMode((prev) => !prev)}
+      />
 
       {/* ============================================================== */}
       {/* 2. BODY SHELL: SLIM ROUNDED SIDEBAR + MAIN CONTENT             */}
@@ -1290,74 +1147,18 @@ export default function Dashboard({
   </div>
 
       {/* ============================================================== */}
-      {/* 6. INTERACTIVE AI INSIGHTS MODAL (ASK LIO)                     */}
+      {/* 6. ASK LIO AI COPILOT & SHORTCUTS MODALS                       */}
       {/* ============================================================== */}
-      {showAiModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
-          onClick={() => setShowAiModal(false)}
-        >
-          <div
-            className="w-full max-w-xl rounded-3xl bg-white border border-slate-200 p-6 shadow-2xl space-y-4 text-slate-800"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-gradient-to-r from-[#FF5E3A] via-[#FF3B66] to-[#8A3FFC] flex items-center justify-center text-white text-sm font-bold shadow-xs">
-                  ✦
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Ask Lio — Restaurant AI Assistant</h3>
-                  <p className="text-[11px] text-slate-400">Live operational &amp; revenue insights powered by LithosPOS Intelligence</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAiModal(false)}
-                className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer text-sm"
-              >
-                ✕
-              </button>
-            </div>
+      <AskLioModal
+        isOpen={showAiModal}
+        onClose={() => setShowAiModal(false)}
+        stats={lStats}
+      />
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-md bg-orange-50/70 border border-orange-200 text-orange-950 space-y-1">
-                <p className="font-semibold text-slate-900">Real-Time Performance Summary</p>
-                <p className="text-slate-700 leading-relaxed">
-                  Today's total revenue is <strong>₹{todayRev.total.toFixed(2)}</strong> across <strong>{ordersMetric.total}</strong> orders.
-                  {todayRev.growthPercent !== 0 && ` Sales are pacing ${todayRev.growthPercent > 0 ? '+' : ''}${todayRev.growthPercent}% compared to yesterday.`}
-                  {coversMetric.peakHour !== '—' && ` Peak operational hour recorded at ${coversMetric.peakHour}.`}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 rounded-md border border-slate-200 bg-slate-50">
-                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Channel Mix</span>
-                  <p className="font-semibold text-slate-800 mt-1">
-                    Dine-In: ₹{todayRev.dineIn.toFixed(0)} | Takeaway: ₹{todayRev.takeaway.toFixed(0)}
-                  </p>
-                </div>
-                <div className="p-3 rounded-md border border-slate-200 bg-slate-50">
-                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Average Order Value</span>
-                  <p className="font-semibold text-slate-800 mt-1">
-                    ₹{ordersMetric.total > 0 ? Math.round(todayRev.total / ordersMetric.total) : 0} / order
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowAiModal(false)}
-                className="px-3 py-1.5 rounded-md bg-slate-900 text-white font-medium text-xs hover:bg-slate-800 cursor-pointer"
-              >
-                Close Insights
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <KeyboardShortcutsModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+      />
 
       {/* Search Modal */}
       {showSearchModal && (
@@ -1399,11 +1200,11 @@ export default function Dashboard({
       {/* Notifications Modal */}
       {showNotifModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           onClick={() => setShowNotifModal(false)}
         >
           <div
-            className="w-full max-w-md rounded-lg bg-white border border-slate-200 p-4 shadow-xl space-y-3"
+            className="w-full max-w-md rounded-lg bg-white border border-slate-200 p-4 shadow-lg space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">

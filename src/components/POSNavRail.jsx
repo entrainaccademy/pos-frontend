@@ -32,23 +32,23 @@ export default function POSNavRail({
   const getRoleMeta = (role = '') => {
     switch (role.toLowerCase()) {
       case 'superadmin':
-        return { icon: '👑', label: 'Super Admin', color: 'bg-purple-100 text-purple-700' };
+        return { label: 'Super Admin', color: 'bg-purple-100 text-purple-700' };
       case 'shopadmin':
       case 'admin':
-        return { icon: '🔑', label: 'Shop Admin', color: 'bg-orange-100 text-orange-700' };
+        return { label: 'Shop Admin', color: 'bg-orange-100 text-orange-700' };
       case 'manager':
-        return { icon: '👨‍💼', label: 'Store Manager', color: 'bg-amber-100 text-amber-700' };
+        return { label: 'Store Manager', color: 'bg-amber-100 text-amber-700' };
       case 'waiter':
-        return { icon: '🍽️', label: 'Waiter', color: 'bg-emerald-100 text-emerald-700' };
+        return { label: 'Waiter', color: 'bg-emerald-100 text-emerald-700' };
       case 'kitchen':
-        return { icon: '🍳', label: 'Kitchen Chef', color: 'bg-rose-100 text-rose-700' };
+        return { label: 'Kitchen Chef', color: 'bg-rose-100 text-rose-700' };
       case 'accountant':
-        return { icon: '📊', label: 'Accountant', color: 'bg-cyan-100 text-cyan-700' };
+        return { label: 'Accountant', color: 'bg-cyan-100 text-cyan-700' };
       case 'inventory':
-        return { icon: '📦', label: 'Inventory Manager', color: 'bg-indigo-100 text-indigo-700' };
+        return { label: 'Inventory Manager', color: 'bg-indigo-100 text-indigo-700' };
       case 'cashier':
       default:
-        return { icon: '🛒', label: 'Cashier', color: 'bg-blue-100 text-blue-700' };
+        return { label: 'Cashier', color: 'bg-blue-100 text-blue-700' };
     }
   };
 
@@ -106,36 +106,18 @@ export default function POSNavRail({
   };
 
   return (
-    <aside className="w-16 shrink-0 bg-white border-r border-slate-100 flex flex-col items-center justify-between py-5 min-h-screen sticky top-0 z-30 select-none shadow-xs">
-      {/* Top: Brand Logo Mark */}
-      <div className="flex flex-col items-center">
-        <button
-          type="button"
-          onClick={() => onNavigate('pos')}
-          className="group relative flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-500 text-white shadow-sm transition-transform active:scale-95 cursor-pointer"
-          title="NexPOS"
-        >
-          {/* Stylized wavy dessert mark */}
-          <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 11a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v1a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-1z" />
-            <path d="M7 7c0-2 2-3 5-3s5 1 5 3" />
-            <path d="M9 17v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2" />
-          </svg>
-          <span className="absolute left-full ml-3 hidden rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white shadow-md group-hover:block whitespace-nowrap z-50">
-            NexPOS
-          </span>
-        </button>
-
-        {/* Core POS Navigation Items */}
-        <nav className="mt-8 flex flex-col items-center gap-3 w-full">
+    <aside className="w-14 shrink-0 bg-white border-r border-slate-200 flex flex-col items-center justify-between py-4 h-[calc(100vh-53px)] sticky top-[53px] z-30 select-none shadow-2xs">
+      {/* Top: Core POS Navigation Items */}
+      <div className="flex flex-col items-center w-full">
+        <nav className="flex flex-col items-center gap-2 w-full">
           {navItems.map((item) => (
             <div key={item.id} className="relative group w-full flex items-center justify-center">
               <button
                 type="button"
                 onClick={item.action}
-                className={`relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all cursor-pointer ${
+                className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors cursor-pointer ${
                   item.isActive
-                    ? 'bg-orange-50 text-orange-500 font-bold shadow-2xs'
+                    ? 'bg-orange-50 text-orange-600 font-semibold'
                     : 'text-slate-400 hover:bg-slate-50 hover:text-slate-700'
                 }`}
                 aria-label={item.label}
@@ -144,12 +126,12 @@ export default function POSNavRail({
 
                 {/* Orange Vertical Right Indicator for Active Tab */}
                 {item.isActive && (
-                  <span className="absolute -right-0 w-1 h-6 bg-orange-500 rounded-l-full" />
+                  <span className="absolute -right-0 w-1 h-5 bg-orange-500 rounded-l" />
                 )}
               </button>
 
               {/* Tooltip */}
-              <div className="absolute left-full ml-3 px-2.5 py-1 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+              <div className="absolute left-full ml-3 px-2 py-1 bg-slate-900 text-white text-xs font-medium rounded-md shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
                 {item.label}
               </div>
             </div>
@@ -160,14 +142,14 @@ export default function POSNavRail({
       {/* ======================================================== */}
       {/* BOTTOM: SINGLE CLEAN AUTHENTICATION ENTRY               */}
       {/* ======================================================== */}
-      <div className="flex flex-col items-center gap-3 w-full">
+      <div className="flex flex-col items-center gap-2 w-full">
         {activeUser ? (
           /* Single Logout Button */
           <div className="relative group w-full flex items-center justify-center">
             <button
               type="button"
               onClick={handleSignOutClick}
-              className="relative flex h-11 w-11 items-center justify-center rounded-2xl text-slate-400 hover:bg-red-50 hover:text-red-500 transition-all cursor-pointer border border-transparent hover:border-red-100"
+              className="relative flex h-9 w-9 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer border border-transparent hover:border-rose-100"
               aria-label="Sign Out"
               title="Sign Out"
             >
@@ -177,8 +159,8 @@ export default function POSNavRail({
             </button>
 
             {/* Tooltip */}
-            <div className="absolute left-full ml-3 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-              <div className="font-extrabold text-white">Sign Out</div>
+            <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs rounded-md shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+              <div className="font-semibold text-white">Sign Out</div>
               <div className="text-[10px] text-slate-400 capitalize">
                 {activeUser.name || roleMeta?.label}
               </div>
@@ -190,7 +172,7 @@ export default function POSNavRail({
             <button
               type="button"
               onClick={handleOpenLogin}
-              className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-50 text-slate-500 hover:bg-orange-50 hover:text-orange-500 transition-all cursor-pointer border border-slate-200/80 shadow-2xs"
+              className="relative flex h-9 w-9 items-center justify-center rounded-md bg-slate-50 text-slate-600 hover:bg-orange-50 hover:text-orange-600 transition-colors cursor-pointer border border-slate-200"
               aria-label="Account Login"
               title="Sign In (Super Admin / Shop Admin / Staff)"
             >
@@ -200,8 +182,8 @@ export default function POSNavRail({
             </button>
 
             {/* Tooltip */}
-            <div className="absolute left-full ml-3 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
-              <div className="font-extrabold text-white">Sign In</div>
+            <div className="absolute left-full ml-3 px-2.5 py-1.5 bg-slate-900 text-white text-xs rounded-md shadow-md whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+              <div className="font-semibold text-white">Sign In</div>
               <div className="text-[10px] text-slate-400">Super Admin • Shop Admin • Staff</div>
             </div>
           </div>

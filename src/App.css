@@ -23,31 +23,94 @@
 
 /* ---------------------------------------------------------
    THERMAL RECEIPT PRINT STYLES (@media print)
-   Standard 80mm / 78mm thermal receipt printers
+   Continuous 88mm (default), 80mm, and 58mm thermal receipt printers
+   Isolated via #nexpos-print-root portal & body.nexpos-printing-receipt
    --------------------------------------------------------- */
-@media print {
-  body * {
-    visibility: hidden;
-  }
+#nexpos-print-root {
+  display: none;
+}
 
+@media print {
   .no-print {
     display: none !important;
   }
 
-  #printable-kot, #printable-kot * {
-    visibility: visible;
+  /* Scoped thermal receipt print isolation: hides entire #root layout so background
+     pages never generate blank pages or fixed-position repeats */
+  html.nexpos-printing-receipt,
+  body.nexpos-printing-receipt {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  #printable-kot {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 78mm;
-    padding: 2mm;
-    margin: 0;
-    font-size: 11pt;
-    line-height: 1.25;
-    color: #000000;
-    background: #ffffff;
+  body.nexpos-printing-receipt #root {
+    display: none !important;
+  }
+
+  body.nexpos-printing-receipt #nexpos-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.nexpos-printing-receipt .thermal-receipt-sheet {
+    position: static !important;
+    margin: 0 auto !important;
+    box-sizing: border-box !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    transform: none !important;
+    zoom: 1 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body.nexpos-printing-receipt .thermal-receipt-88mm {
+    width: 88mm !important;
+    max-width: 88mm !important;
+    padding: 3mm 5mm !important;
+    font-size: 10pt !important;
+    line-height: 1.28 !important;
+  }
+
+  body.nexpos-printing-receipt .thermal-receipt-80mm {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    padding: 3mm 3mm !important;
+    font-size: 10pt !important;
+    line-height: 1.28 !important;
+  }
+
+  body.nexpos-printing-receipt .thermal-receipt-58mm {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    padding: 2.5mm 2.5mm !important;
+    font-size: 9pt !important;
+    line-height: 1.25 !important;
+  }
+
+  body.nexpos-printing-receipt .thermal-item-row {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

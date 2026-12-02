@@ -168,7 +168,7 @@ export default function ManagerSettings({ token, managerUser, settings = {} }) {
           </div>
           <div className="bg-slate-50 p-2.5 rounded-md border border-slate-200">
             <span className="text-[10px] font-semibold text-slate-500 uppercase">Receipt Size</span>
-            <p className="font-semibold text-slate-900 mt-0.5">{settings.paperSize || '80mm'} Thermal</p>
+            <p className="font-semibold text-slate-900 mt-0.5">{settings.paperSize || '88mm'} Thermal</p>
           </div>
         </div>
       </div>

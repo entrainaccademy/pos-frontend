@@ -79,10 +79,19 @@ export default function OrderSummary({
     if (cartItems.length === 0 || isSubmittingOrder) return;
     if (onClearError) onClearError();
 
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
     onConfirmOrder({
+      idempotencyKey,
       serviceType,
       tableNumber: serviceType === 'Dine in' ? tableNumber : null,
       items: cartItems.map((item) => ({
+        product: !item.isRecipe && !item.recipeId ? (item._id || item.id) : undefined,
+        recipeId: item.recipeId || undefined,
+        itemType: item.isRecipe || item.recipeId ? 'recipe' : 'product',
         name: item.name,
         category: item.category,
         price: item.price,
@@ -108,7 +117,7 @@ export default function OrderSummary({
   const totalItemCount = cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
 
   return (
-    <aside className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex flex-col justify-between sticky top-4 lg:h-[calc(100vh-2rem)] select-none">
+    <aside className="bg-white rounded-lg p-5 border border-slate-200 shadow-xs flex flex-col justify-between sticky top-4 lg:h-[calc(100vh-2rem)] select-none">
       {/* Top Section: Header & Dining Mode Controls */}
       <div>
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -164,39 +173,39 @@ export default function OrderSummary({
         </div>
 
         {/* Compact Dining Mode & Table Selector */}
-        <div className="mt-3 flex items-center justify-between gap-2 bg-slate-50 p-1.5 rounded-2xl">
+        <div className="mt-3 flex items-center justify-between gap-2 bg-slate-50 p-1 rounded-md border border-slate-200">
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setServiceType && setServiceType('Dine in')}
-              className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`cursor-pointer px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                 serviceType === 'Dine in'
-                  ? 'bg-white text-orange-600 shadow-2xs font-extrabold'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white text-orange-600 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              🍽️ Dine In
+              Dine In
             </button>
             <button
               type="button"
               onClick={() => setServiceType && setServiceType('Takeaway')}
-              className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`cursor-pointer px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                 serviceType === 'Takeaway'
-                  ? 'bg-white text-orange-600 shadow-2xs font-extrabold'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white text-orange-600 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              🛍️ Takeaway
+              Takeaway
             </button>
           </div>
 
           {serviceType === 'Dine in' && setTableNumber && (
             <div className="flex items-center gap-1 pr-1">
-              <span className="text-[11px] font-bold text-slate-400">Table:</span>
+              <span className="text-[11px] font-medium text-slate-500">Table:</span>
               <select
                 value={tableNumber}
                 onChange={(e) => setTableNumber(e.target.value)}
-                className="bg-white border border-slate-200 text-xs font-bold text-slate-800 rounded-lg px-2 py-1 outline-none focus:border-orange-500 cursor-pointer"
+                className="bg-white border border-slate-300 text-xs font-medium text-slate-800 rounded px-1.5 py-0.5 outline-none focus:border-orange-500 cursor-pointer"
               >
                 {Array.from({ length: 12 }, (_, i) => `T-${i + 1}`).map((tbl) => (
                   <option key={tbl} value={tbl}>
@@ -215,13 +224,13 @@ export default function OrderSummary({
           /* Payment Mode Screen */
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
                 Choose Payment Method
               </span>
               <button
                 type="button"
                 onClick={() => setIsPaymentStep(false)}
-                className="text-xs font-bold text-orange-500 hover:underline cursor-pointer"
+                className="text-xs font-medium text-orange-600 hover:underline cursor-pointer"
               >
                 ← Back to Items
               </button>
@@ -229,21 +238,45 @@ export default function OrderSummary({
 
             <div className="grid grid-cols-3 gap-2">
               {[
-                { id: 'UPI', label: 'UPI QR', icon: '📱' },
-                { id: 'Cash', label: 'Cash', icon: '💵' },
-                { id: 'Card', label: 'Card POS', icon: '💳' },
+                {
+                  id: 'UPI',
+                  label: 'UPI QR',
+                  icon: (
+                    <svg className="w-4 h-4 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'Cash',
+                  label: 'Cash',
+                  icon: (
+                    <svg className="w-4 h-4 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'Card',
+                  label: 'Card POS',
+                  icon: (
+                    <svg className="w-4 h-4 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                    </svg>
+                  ),
+                },
               ].map((pm) => (
                 <button
                   key={pm.id}
                   type="button"
                   onClick={() => setPaymentMethod(pm.id)}
-                  className={`cursor-pointer flex flex-col items-center justify-center rounded-2xl border p-3 text-xs font-bold transition-all active:scale-95 ${
+                  className={`cursor-pointer flex flex-col items-center justify-center rounded-md border p-2.5 text-xs font-medium transition-colors ${
                     paymentMethod === pm.id
                       ? 'border-orange-500 bg-orange-50/50 text-orange-600 ring-1 ring-orange-500 shadow-2xs'
-                      : 'border-slate-100 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-xl mb-1">{pm.icon}</span>
+                  {pm.icon}
                   <span>{pm.label}</span>
                 </button>
               ))}
@@ -371,8 +404,8 @@ export default function OrderSummary({
                     ₹{item.price}
                   </div>
                   {item.notes && (
-                    <span className="inline-block mt-0.5 max-w-full truncate rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-bold text-amber-700">
-                      📝 {item.notes}
+                    <span className="inline-block mt-0.5 max-w-full truncate rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-800 border border-amber-200">
+                      Notes: {item.notes}
                     </span>
                   )}
                 </div>

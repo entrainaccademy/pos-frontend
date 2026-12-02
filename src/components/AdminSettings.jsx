@@ -24,7 +24,7 @@ export default function AdminSettings({
     gstEnabled: true,
     gstRate: 5,
     taxPricingType: 'exclusive', // 'exclusive' | 'inclusive'
-    paperSize: '80mm', // '80mm' | '58mm'
+    paperSize: '88mm', // '88mm' | '80mm' | '58mm'
     showGstin: true,
     showAddress: true,
     showPhone: true,
@@ -35,11 +35,17 @@ export default function AdminSettings({
   // Simulator sample price
   const [simulatedSubtotal, setSimulatedSubtotal] = useState(500);
 
+  const effectiveToken =
+    token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('laban_admin_token') || localStorage.getItem('laban_superadmin_token') || ''
+      : '');
+
   useEffect(() => {
     async function load() {
       setIsLoading(true);
       try {
-        const data = await fetchSettings();
+        const data = await fetchSettings(effectiveToken);
         if (data) {
           setFormData((prev) => ({
             ...prev,
@@ -53,7 +59,7 @@ export default function AdminSettings({
       }
     }
     load();
-  }, []);
+  }, [effectiveToken]);
 
   const handleChange = (field, value) => {
     setFormData((prev) => ({
@@ -70,7 +76,7 @@ export default function AdminSettings({
     setSaveSuccess(false);
 
     try {
-      const updated = await updateSettings(formData, token);
+      const updated = await updateSettings(formData, effectiveToken);
       setFormData((prev) => ({ ...prev, ...updated }));
       setSaveSuccess(true);
       if (onSettingsSaved) {
@@ -469,9 +475,10 @@ export default function AdminSettings({
                 <label className="block text-xs font-medium text-slate-700 mb-1.5 uppercase tracking-wide">
                   Receipt Paper Width
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {[
-                    { id: '80mm', label: '80 mm (Standard)', desc: 'Full width desktop POS printers' },
+                    { id: '88mm', label: '88 mm (Wide Roll)', desc: 'Continuous 88mm POS thermal printers' },
+                    { id: '80mm', label: '80 mm (Standard)', desc: 'Standard desktop POS printers' },
                     { id: '58mm', label: '58 mm (Compact)', desc: 'Pocket & mobile thermal printers' },
                   ].map((p) => {
                     const isSelected = formData.paperSize === p.id;
@@ -547,7 +554,11 @@ export default function AdminSettings({
 
             {/* Thermal Slip Simulation */}
             <div className={`mx-auto rounded border border-slate-300 bg-white p-3.5 shadow-xs font-mono text-[11px] leading-relaxed text-slate-900 transition-all ${
-              formData.paperSize === '58mm' ? 'max-w-[240px]' : 'max-w-[320px]'
+              formData.paperSize === '58mm'
+                ? 'max-w-[240px]'
+                : formData.paperSize === '88mm'
+                ? 'max-w-[350px]'
+                : 'max-w-[320px]'
             }`}>
               {/* Receipt Header */}
               <div className="text-center border-b border-dashed border-slate-400 pb-2.5">

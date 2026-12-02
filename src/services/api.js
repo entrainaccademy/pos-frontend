@@ -5,6 +5,26 @@ if (!configuredBase.endsWith('/api')) {
 }
 const API_BASE_URL = configuredBase;
 
+function resolvePosToken(token) {
+  if (token) return token;
+  if (typeof window === 'undefined') return null;
+  try {
+    return (
+      localStorage.getItem('laban_admin_token') ||
+      localStorage.getItem('laban_manager_token') ||
+      localStorage.getItem('laban_cashier_token') ||
+      localStorage.getItem('laban_inventory_token') ||
+      localStorage.getItem('laban_waiter_token') ||
+      localStorage.getItem('laban_kitchen_token') ||
+      localStorage.getItem('laban_accountant_token') ||
+      localStorage.getItem('laban_superadmin_token') ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Health check endpoint
  */
@@ -101,11 +121,15 @@ export async function createProduct(productPayload, token) {
 }
 
 /**
- * Fetch all products from MongoDB
- * If empty, automatically calls /api/products/seed to initialize defaults
+ * Fetch all products from MongoDB (scoped to active shop tenant via token)
  */
-export async function fetchProducts() {
-  const response = await fetch(`${API_BASE_URL}/products`);
+export async function fetchProducts(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = {};
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
+  }
+  const response = await fetch(`${API_BASE_URL}/products`, { headers });
   if (!response.ok) {
     throw new Error(`Failed to fetch products: ${response.statusText}`);
   }
@@ -158,10 +182,15 @@ export async function createOrder(orderPayload, token) {
 }
 
 /**
- * Fetch all saved orders for reprint and history
+ * Fetch all saved orders for reprint and history (scoped to active shop tenant via token)
  */
-export async function fetchSavedOrders() {
-  const response = await fetch(`${API_BASE_URL}/orders`);
+export async function fetchSavedOrders(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = {};
+  if (effectiveToken) {
+    headers.Authorization = `Bearer ${effectiveToken}`;
+  }
+  const response = await fetch(`${API_BASE_URL}/orders`, { headers });
   if (!response.ok) {
     throw new Error(`Failed to fetch order history: ${response.statusText}`);
   }
@@ -395,8 +424,20 @@ export async function adjustProductStock(id, adjustmentPayload, token) {
 /**
  * Fetch business, billing, tax and printing settings
  */
-export async function fetchSettings() {
-  const response = await fetch(`${API_BASE_URL}/settings`);
+export async function fetchSettings(token = null) {
+  let authToken = token;
+  if (!authToken && typeof window !== 'undefined') {
+    try {
+      authToken =
+        localStorage.getItem('laban_admin_token') ||
+        localStorage.getItem('laban_manager_token') ||
+        localStorage.getItem('laban_cashier_token') ||
+        localStorage.getItem('laban_superadmin_token') ||
+        null;
+    } catch {}
+  }
+  const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+  const response = await fetch(`${API_BASE_URL}/settings`, { headers });
   if (!response.ok) {
     throw new Error(`Failed to fetch settings: ${response.statusText}`);
   }
@@ -879,5 +920,472 @@ export async function fetchShopPerformance(id, token) {
   });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load shop performance');
+  return data.data;
+}
+
+// ==========================================
+// USER PROFILE & SESSION MANAGEMENT
+// ==========================================
+
+export async function fetchUserProfile(token) {
+  const response = await fetch(`${API_BASE_URL}/users/profile`, {
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to fetch user profile');
+  return data;
+}
+
+export async function updateUserProfile(payload, token) {
+  const response = await fetch(`${API_BASE_URL}/users/profile`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update profile');
+  return data;
+}
+
+export async function fetchUserSessions(token) {
+  const response = await fetch(`${API_BASE_URL}/users/sessions`, {
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to fetch active sessions');
+  return data.data || [];
+}
+
+export async function terminateUserSession(sessionId, token) {
+  const response = await fetch(`${API_BASE_URL}/users/sessions/logout/${encodeURIComponent(sessionId)}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to terminate session');
+  return data;
+}
+
+export async function logoutOtherSessions(token) {
+  const response = await fetch(`${API_BASE_URL}/users/sessions/logout-other`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to logout other devices');
+  return data;
+}
+
+export async function logoutAllSessions(token) {
+  const response = await fetch(`${API_BASE_URL}/users/sessions/logout-all`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to logout all devices');
+  return data;
+}
+
+// ==========================================
+// BILLING & SUBSCRIPTIONS
+// ==========================================
+
+export async function fetchSubscription(token) {
+  const response = await fetch(`${API_BASE_URL}/billing/subscription`, {
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load subscription details');
+  return data;
+}
+
+export async function upgradeSubscription(plan, token) {
+  const response = await fetch(`${API_BASE_URL}/billing/upgrade`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ plan }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to upgrade plan');
+  return data;
+}
+
+export async function fetchInvoices(token) {
+  const response = await fetch(`${API_BASE_URL}/billing/invoices`, {
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load invoices');
+  return data.data || [];
+}
+
+// ==========================================
+// SUPPORT TICKETS
+// ==========================================
+
+export async function fetchSupportTickets(token) {
+  const response = await fetch(`${API_BASE_URL}/support/tickets`, {
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load support tickets');
+  return data.data || [];
+}
+
+export async function createSupportTicket(ticketPayload, token) {
+  const response = await fetch(`${API_BASE_URL}/support/tickets`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(ticketPayload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to submit support ticket');
+  return data.data;
+}
+
+// ==========================================
+// RECIPES & INVENTORY TRANSACTIONS APIs
+// ==========================================
+
+export async function fetchRecipes({ status, category, search } = {}, token = null) {
+  const params = new URLSearchParams();
+  if (status) params.append('status', status);
+  if (category && category !== 'ALL') params.append('category', category);
+  if (search) params.append('search', search);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/recipes${qs}`, { headers });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load recipes');
+  return data.recipes || [];
+}
+
+export async function createRecipe(payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/recipes`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to save recipe');
+  return data.recipe;
+}
+
+export async function updateRecipe(id, payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/recipes/${id}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update recipe');
+  return data.recipe;
+}
+
+export async function toggleRecipeStatus(id, status, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/recipes/${id}/status`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update recipe status');
+  return data.recipe;
+}
+
+export async function deleteRecipe(id, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/recipes/${id}`, {
+    method: 'DELETE',
+    headers,
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to delete recipe');
+  return data;
+}
+
+export async function fetchInventoryTransactions({ type, productId, orderNumber, search, limit } = {}, token = null) {
+  const params = new URLSearchParams();
+  if (type && type !== 'ALL') params.append('type', type);
+  if (productId) params.append('productId', productId);
+  if (orderNumber) params.append('orderNumber', orderNumber);
+  if (search) params.append('search', search);
+  if (limit) params.append('limit', String(limit));
+  const qs = params.toString() ? `?${params.toString()}` : '';
+
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/products/transactions${qs}`, { headers });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load inventory transactions');
+  return data.transactions || [];
+}
+
+export async function cancelOrderWithStockRestore(idOrNumber, reason = 'Order cancelled', token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(idOrNumber)}/cancel`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ reason }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to cancel order');
+  return data;
+}
+
+export async function refundOrderWithStockRestore(idOrNumber, { items = null, reason = 'Bill refund' } = {}, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(idOrNumber)}/refund`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ items, reason }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to process refund');
+  return data;
+}
+
+// ==========================================
+// CATALOG MASTER DATA APIs (Categories, Units, Brands, Menus, Modifiers, Discounts, Price Book)
+// ==========================================
+
+export async function fetchMasterData(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const headers = {};
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+  const response = await fetch(`${API_BASE_URL}/master/all`, { headers });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load catalog master data');
+  return data.data;
+}
+
+async function masterMutate(path, method, payload = null, token = null, fallbackErr = 'Operation failed') {
+  const effectiveToken = resolvePosToken(token);
+  const headers = { 'Content-Type': 'application/json' };
+  if (effectiveToken) headers.Authorization = `Bearer ${effectiveToken}`;
+  const response = await fetch(`${API_BASE_URL}/master${path}`, {
+    method,
+    headers,
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || fallbackErr);
+  return data;
+}
+
+export async function createCategory(payload, token = null) {
+  const res = await masterMutate('/categories', 'POST', payload, token, 'Failed to create category');
+  return res.data;
+}
+
+export async function toggleCategoryStatus(id, status, token = null) {
+  const res = await masterMutate(`/categories/${encodeURIComponent(id)}/status`, 'PATCH', { status }, token, 'Failed to update category');
+  return res.data;
+}
+
+export async function deleteCategory(id, token = null) {
+  return masterMutate(`/categories/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete category');
+}
+
+export async function createUnit(payload, token = null) {
+  const res = await masterMutate('/units', 'POST', payload, token, 'Failed to create unit');
+  return res.data;
+}
+
+export async function deleteUnit(id, token = null) {
+  return masterMutate(`/units/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete unit');
+}
+
+export async function createBrand(payload, token = null) {
+  const res = await masterMutate('/brands', 'POST', payload, token, 'Failed to create brand');
+  return res.data;
+}
+
+export async function deleteBrand(id, token = null) {
+  return masterMutate(`/brands/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete brand');
+}
+
+export async function createMenuConfig(payload, token = null) {
+  const res = await masterMutate('/menus', 'POST', payload, token, 'Failed to create menu');
+  return res.data;
+}
+
+export async function toggleMenuConfigStatus(id, token = null) {
+  const res = await masterMutate(`/menus/${encodeURIComponent(id)}/status`, 'PATCH', {}, token, 'Failed to update menu');
+  return res.data;
+}
+
+export async function deleteMenuConfig(id, token = null) {
+  return masterMutate(`/menus/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete menu');
+}
+
+export async function createModifierGroup(payload, token = null) {
+  const res = await masterMutate('/modifiers', 'POST', payload, token, 'Failed to create modifier group');
+  return res.data;
+}
+
+export async function toggleModifierGroupStatus(id, token = null) {
+  const res = await masterMutate(`/modifiers/${encodeURIComponent(id)}/status`, 'PATCH', {}, token, 'Failed to update modifier group');
+  return res.data;
+}
+
+export async function deleteModifierGroup(id, token = null) {
+  return masterMutate(`/modifiers/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete modifier group');
+}
+
+export async function createDiscountRule(payload, token = null) {
+  const res = await masterMutate('/discounts', 'POST', payload, token, 'Failed to create rule');
+  return res.data;
+}
+
+export async function toggleDiscountRuleStatus(id, token = null) {
+  const res = await masterMutate(`/discounts/${encodeURIComponent(id)}/status`, 'PATCH', {}, token, 'Failed to update rule');
+  return res.data;
+}
+
+export async function deleteDiscountRule(id, token = null) {
+  return masterMutate(`/discounts/${encodeURIComponent(id)}`, 'DELETE', null, token, 'Failed to delete rule');
+}
+
+export async function savePriceBookEntry(productId, payload, token = null) {
+  return masterMutate(`/price-book/${encodeURIComponent(productId)}`, 'PUT', payload, token, 'Failed to update price book');
+}
+
+// ==========================================
+// SUPPLIERS, PURCHASE RETURNS & STOCK TRANSFERS APIs
+// ==========================================
+
+export async function fetchSuppliers(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/suppliers`, {
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load suppliers');
+  return data.data || [];
+}
+
+export async function createSupplier(payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/suppliers`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to save supplier');
+  return data.data;
+}
+
+export async function fetchPurchaseReturns(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/purchase-returns`, {
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load purchase returns');
+  return data.data || [];
+}
+
+export async function createPurchaseReturn(payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/purchase-returns`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to log purchase return');
+  return data.data;
+}
+
+export async function fetchStockTransfers(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/stock-transfers`, {
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load stock transfers');
+  return data.data || [];
+}
+
+export async function createStockTransfer(payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/manager/stock-transfers`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create stock transfer');
   return data.data;
 }

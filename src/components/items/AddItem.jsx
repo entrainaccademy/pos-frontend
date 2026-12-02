@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { createProduct, updateProduct } from '../../services/api';
+import {
+  createProduct,
+  updateProduct,
+  createCategory,
+  createBrand,
+  createUnit,
+} from '../../services/api';
 
 /**
  * AddItem
@@ -10,6 +16,7 @@ export default function AddItem({
   editingItem = null,
   onClose,
   onSaved,
+  onMasterDataChanged,
   existingCategories = [],
   existingBrands = [],
   existingUnits = [],
@@ -25,8 +32,8 @@ export default function AddItem({
   // Basic Details
   const [itemName, setItemName] = useState(editingItem?.name || '');
   const [description, setDescription] = useState(editingItem?.description || '');
-  const [category, setCategory] = useState(editingItem?.category || (existingCategories[0]?.name || 'Dessert'));
-  const [brand, setBrand] = useState(editingItem?.brand || 'best');
+  const [category, setCategory] = useState(editingItem?.category || (existingCategories[0]?.name || ''));
+  const [brand, setBrand] = useState(editingItem?.brand || '');
   const [unit, setUnit] = useState(editingItem?.unit || 'NOS');
   const [sku, setSku] = useState(editingItem?.sku || (editingItem ? '' : `SKU-${Math.floor(1000 + Math.random() * 9000)}`));
   const [mrp, setMrp] = useState(editingItem?.mrp !== undefined ? editingItem.mrp : 0);
@@ -175,56 +182,70 @@ export default function AddItem({
     reader.readAsDataURL(file);
   };
 
-  const handleSaveCategory = (e) => {
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
     if (!catForm.name.trim()) return;
-
-    const newCat = {
-      id: `cat_${Date.now()}`,
-      name: catForm.name.trim(),
-      displayOrder: Number(catForm.displayOrder) || 0,
-      image: catForm.image,
-      status: 'Active',
-    };
-
-    setCategoriesList((prev) => [...prev, newCat]);
-    setCategory(newCat.name); // Automatically select newly created category!
-    setCatForm({ name: '', displayOrder: 0, image: '' });
     setCatImageError('');
+    try {
+      const savedCat = await createCategory(
+        {
+          name: catForm.name.trim(),
+          displayOrder: Number(catForm.displayOrder) || 0,
+          image: catForm.image || '',
+          status: 'Active',
+        },
+        token
+      );
+      setCategoriesList((prev) => [...prev, savedCat]);
+      setCategory(savedCat.name);
+      setCatForm({ name: '', displayOrder: 0, image: '' });
+      if (onMasterDataChanged) onMasterDataChanged();
+    } catch (err) {
+      setCatImageError(err.message || 'Failed to save category to database.');
+    }
   };
 
-  const handleSaveBrand = (e) => {
+  const handleSaveBrand = async (e) => {
     e.preventDefault();
     if (!brandForm.name.trim()) return;
-
-    const newBrand = {
-      id: `b_${Date.now()}`,
-      name: brandForm.name.trim(),
-      displayOrder: Number(brandForm.displayOrder) || 0,
-      status: 'Active',
-    };
-
-    setBrandsList((prev) => [...prev, newBrand]);
-    setBrand(newBrand.name); // Automatically select newly created brand!
-    setBrandForm({ name: '', displayOrder: 0 });
+    try {
+      const savedBrand = await createBrand(
+        {
+          name: brandForm.name.trim(),
+          status: 'Active',
+        },
+        token
+      );
+      setBrandsList((prev) => [...prev, savedBrand]);
+      setBrand(savedBrand.name);
+      setBrandForm({ name: '', displayOrder: 0 });
+      if (onMasterDataChanged) onMasterDataChanged();
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to save brand to database.');
+    }
   };
 
-  const handleSaveUnit = (e) => {
+  const handleSaveUnit = async (e) => {
     e.preventDefault();
     if (!unitForm.name.trim()) return;
-
     const uomCode = unitForm.uom.split(' - ')[0] || unitForm.name.trim().toUpperCase().slice(0, 3);
-    const newUnit = {
-      id: `u_${Date.now()}`,
-      uomCode,
-      name: unitForm.name.trim(),
-      decimalPlaces: Number(unitForm.decimalPlaces) || 0,
-      status: 'Active',
-    };
-
-    setUnitsList((prev) => [...prev, newUnit]);
-    setUnit(newUnit.name); // Automatically select newly created unit!
-    setUnitForm({ uom: 'NOS - NUMBERS', name: '', decimalPlaces: 0 });
+    try {
+      const savedUnit = await createUnit(
+        {
+          uomCode,
+          name: unitForm.name.trim(),
+          decimalPlaces: Number(unitForm.decimalPlaces) || 0,
+          status: 'Active',
+        },
+        token
+      );
+      setUnitsList((prev) => [...prev, savedUnit]);
+      setUnit(savedUnit.name);
+      setUnitForm({ uom: 'NOS - NUMBERS', name: '', decimalPlaces: 0 });
+      if (onMasterDataChanged) onMasterDataChanged();
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to save unit to database.');
+    }
   };
 
   // =========================================================================
@@ -534,7 +555,7 @@ export default function AddItem({
         {/* DYNAMIC: VARIANTS LIST (If itemType === 'variants')         */}
         {/* ----------------------------------------------------------- */}
         {itemType === 'variants' && (
-          <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-2xs space-y-4">
+          <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-2xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">Manage Item Variants</h2>
@@ -548,14 +569,14 @@ export default function AddItem({
                 placeholder="Variant Name (e.g. Small, Large, Chocolate)"
                 value={newVariantName}
                 onChange={(e) => setNewVariantName(e.target.value)}
-                className="flex-1 px-4 py-2 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:border-[#0B1528]"
+                className="flex-1 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
               />
               <input
                 type="number"
                 placeholder="Price (₹)"
                 value={newVariantPrice}
                 onChange={(e) => setNewVariantPrice(e.target.value)}
-                className="w-32 px-4 py-2 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:border-[#0B1528]"
+                className="w-32 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
               />
               <button
                 type="button"
@@ -571,13 +592,13 @@ export default function AddItem({
                   setNewVariantName('');
                   setNewVariantPrice('');
                 }}
-                className="px-4 py-2 bg-[#0B1528] text-white rounded-xl text-xs font-bold hover:bg-[#162744] cursor-pointer"
+                className="px-4 py-2 bg-orange-500 text-white rounded-md text-xs font-bold hover:bg-orange-600 cursor-pointer"
               >
                 + Add Variant
               </button>
             </div>
 
-            <div className="border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="border border-slate-200 rounded-md overflow-hidden">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 uppercase font-black border-b border-slate-200">
                   <tr>
@@ -616,7 +637,7 @@ export default function AddItem({
         {/* DYNAMIC: COMPOSITE / COMBO LIST (If itemType === 'composite') */}
         {/* ----------------------------------------------------------- */}
         {itemType === 'composite' && (
-          <div className="bg-white rounded-3xl p-5 border border-slate-200 shadow-2xs space-y-4">
+          <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-2xs space-y-4">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">Combo Components (Bundle Items)</h2>
               <p className="text-xs text-slate-500 font-medium">Select component items bundled into this package.</p>
@@ -626,7 +647,7 @@ export default function AddItem({
               <select
                 value={selectedComponentId}
                 onChange={(e) => setSelectedComponentId(e.target.value)}
-                className="flex-1 px-4 py-2 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:border-[#0B1528]"
+                className="flex-1 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
               >
                 <option value="">Select an item to bundle...</option>
                 {allProducts.map((p) => (
@@ -640,7 +661,7 @@ export default function AddItem({
                 min="1"
                 value={componentQty}
                 onChange={(e) => setComponentQty(Math.max(1, Number(e.target.value)))}
-                className="w-24 px-4 py-2 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:border-[#0B1528]"
+                className="w-24 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
                 placeholder="Qty"
               />
               <button
@@ -661,14 +682,14 @@ export default function AddItem({
                   setSelectedComponentId('');
                   setComponentQty(1);
                 }}
-                className="px-4 py-2 bg-[#0B1528] text-white rounded-xl text-xs font-bold hover:bg-[#162744] cursor-pointer"
+                className="px-4 py-2 bg-orange-500 text-white rounded-md text-xs font-bold hover:bg-orange-600 cursor-pointer"
               >
                 + Add Component
               </button>
             </div>
 
             {compositeComponents.length > 0 && (
-              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="border border-slate-200 rounded-md overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500 uppercase font-black border-b border-slate-200">
                     <tr>
@@ -713,7 +734,7 @@ export default function AddItem({
           {/* ========================================================= */}
           <div className="lg:col-span-8 space-y-5">
             {/* CARD 1: BASIC DETAILS */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="bg-white rounded-lg p-6 border border-slate-200/90 shadow-2xs space-y-4">
               <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Basic Details</h2>
 
               {/* Item Name */}
@@ -727,7 +748,7 @@ export default function AddItem({
                   placeholder="e.g., Margherita Pizza"
                   value={itemName}
                   onChange={(e) => setItemName(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#0B1528] focus:ring-1 focus:ring-[#0B1528] transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all"
                 />
               </div>
 
@@ -739,7 +760,7 @@ export default function AddItem({
                   placeholder="Brief description, ingredients, anything worth highlighting..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#0B1528] focus:ring-1 focus:ring-[#0B1528] transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all"
                 />
               </div>
 
@@ -753,7 +774,7 @@ export default function AddItem({
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   >
                     <option value="">Select category</option>
                     {categoriesList.map((c) => (
@@ -770,7 +791,7 @@ export default function AddItem({
                   <select
                     value={brand}
                     onChange={(e) => setBrand(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   >
                     <option value="">No brand</option>
                     {brandsList.map((b) => (
@@ -787,7 +808,7 @@ export default function AddItem({
                   <select
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   >
                     <option value="">No unit</option>
                     {unitsList.map((u) => (
@@ -808,7 +829,7 @@ export default function AddItem({
                     value={sku}
                     onChange={(e) => setSku(e.target.value)}
                     placeholder="1001"
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -819,7 +840,7 @@ export default function AddItem({
                     min="0"
                     value={mrp}
                     onChange={(e) => setMrp(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -830,7 +851,7 @@ export default function AddItem({
                     placeholder="e.g., 1905"
                     value={hsn}
                     onChange={(e) => setHsn(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
               </div>
@@ -842,8 +863,8 @@ export default function AddItem({
                   onClick={() => {
                     const el = document.getElementById('new-category-card');
                     el?.scrollIntoView({ behavior: 'smooth' });
-                    el?.classList.add('ring-2', 'ring-[#0B1528]');
-                    setTimeout(() => el?.classList.remove('ring-2', 'ring-[#0B1528]'), 1500);
+                    el?.classList.add('ring-2', 'ring-orange-500');
+                    setTimeout(() => el?.classList.remove('ring-2', 'ring-orange-500'), 1500);
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                 >
@@ -853,7 +874,7 @@ export default function AddItem({
             </div>
 
             {/* CARD 2: PRICING & STOCK */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-2xs space-y-4">
+            <div className="bg-white rounded-lg p-6 border border-slate-200/90 shadow-2xs space-y-4">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Pricing & Stock</h2>
                 <p className="text-xs text-slate-400 font-medium">Same price or per store - scales to 100+ stores</p>
@@ -870,7 +891,7 @@ export default function AddItem({
                     required
                     value={retailPrice}
                     onChange={(e) => setRetailPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-black text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -883,7 +904,7 @@ export default function AddItem({
                     min="0"
                     value={minRetailPrice}
                     onChange={(e) => setMinRetailPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -896,7 +917,7 @@ export default function AddItem({
                     min="0"
                     value={inventoryCost}
                     onChange={(e) => setInventoryCost(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -909,7 +930,7 @@ export default function AddItem({
                     min="0"
                     value={openInventory}
                     onChange={(e) => setOpenInventory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
 
@@ -922,7 +943,7 @@ export default function AddItem({
                     min="0"
                     value={reorderPoint}
                     onChange={(e) => setReorderPoint(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528] transition-all"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"
                   />
                 </div>
               </div>
@@ -938,7 +959,7 @@ export default function AddItem({
             {/* ROW WITH MODIFIERS + TAX & GST */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
               {/* MODIFIERS (col-span-7) */}
-              <div className="md:col-span-7 bg-white rounded-3xl p-6 border border-slate-200/90 shadow-2xs space-y-4">
+              <div className="md:col-span-7 bg-white rounded-lg p-6 border border-slate-200/90 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-extrabold text-slate-900">Modifiers</h2>
                   <span className="text-xs font-bold text-slate-500">Selected ({selectedModifiers.length})</span>
@@ -952,7 +973,7 @@ export default function AddItem({
                       placeholder="Search modifiers..."
                       value={modifierSearch}
                       onChange={(e) => setModifierSearch(e.target.value)}
-                      className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#0B1528]"
+                      className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
                     />
                     <svg className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -983,7 +1004,7 @@ export default function AddItem({
                   </div>
 
                   {/* Selected Modifiers Drag / Reorder Box */}
-                  <div className="p-3 bg-slate-50 border border-dashed border-slate-200 rounded-2xl min-h-[90px] space-y-1.5">
+                  <div className="p-3 bg-slate-50 border border-dashed border-slate-200 rounded-md min-h-[90px] space-y-1.5">
                     {selectedModifiers.length === 0 ? (
                       <p className="text-xs text-slate-400 text-center py-6 font-medium">
                         Pick modifiers from the list to add them here. Drag to reorder.
@@ -992,7 +1013,7 @@ export default function AddItem({
                       selectedModifiers.map((mod, idx) => (
                         <div
                           key={mod.id}
-                          className="flex items-center justify-between px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold shadow-2xs"
+                          className="flex items-center justify-between px-3 py-1.5 bg-white border border-slate-200 rounded-md text-xs font-bold shadow-2xs"
                         >
                           <div className="flex items-center gap-2">
                             <span className="text-slate-400 font-mono text-[10px]">{idx + 1}.</span>
@@ -1035,7 +1056,7 @@ export default function AddItem({
               </div>
 
               {/* TAX & GST (col-span-5) */}
-              <div className="md:col-span-5 bg-white rounded-3xl p-6 border border-slate-200/90 shadow-2xs space-y-4">
+              <div className="md:col-span-5 bg-white rounded-lg p-6 border border-slate-200/90 shadow-2xs space-y-4">
                 <h2 className="text-base font-extrabold text-slate-900">Tax & GST</h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1046,7 +1067,7 @@ export default function AddItem({
                     <select
                       value={saleGst}
                       onChange={(e) => setSaleGst(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528]"
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
                     >
                       <option value="0%">0% (Exempt)</option>
                       <option value="5%">5% (Standard F&B)</option>
@@ -1061,7 +1082,7 @@ export default function AddItem({
                     <select
                       value={purchaseGst}
                       onChange={(e) => setPurchaseGst(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-[#0B1528]"
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500"
                     >
                       <option value="0%">0%</option>
                       <option value="5%">5%</option>
@@ -1080,12 +1101,12 @@ export default function AddItem({
           {/* ========================================================= */}
           <div className="lg:col-span-4 space-y-5">
             {/* QUICK-CREATE 1: NEW CATEGORY */}
-            <div id="new-category-card" className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3 transition-all">
+            <div id="new-category-card" className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3 transition-all">
               <div className="flex gap-4">
                 {/* PREVIEW BOX */}
                 <div className="w-24 shrink-0 space-y-1">
                   <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Preview</span>
-                  <div className="h-24 w-24 rounded-2xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center overflow-hidden">
+                  <div className="h-24 w-24 rounded-md bg-slate-100 border border-slate-200 flex flex-col items-center justify-center overflow-hidden">
                     {catForm.image ? (
                       <img src={catForm.image} alt="Preview" className="h-full w-full object-cover" />
                     ) : (
@@ -1106,7 +1127,7 @@ export default function AddItem({
                       placeholder="e.g., Appetizers"
                       value={catForm.name}
                       onChange={(e) => setCatForm((prev) => ({ ...prev, name: e.target.value }))}
-                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                      className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                     />
                   </div>
 
@@ -1121,7 +1142,7 @@ export default function AddItem({
                     />
                     <div
                       onClick={() => catFileInputRef.current?.click()}
-                      className="p-2 border border-dashed border-slate-300 hover:border-slate-400 rounded-xl text-center cursor-pointer transition-colors"
+                      className="p-2 border border-dashed border-slate-300 hover:border-slate-400 rounded-md text-center cursor-pointer transition-colors"
                     >
                       <svg className="w-4 h-4 mx-auto text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -1145,7 +1166,7 @@ export default function AddItem({
                     <button
                       type="button"
                       onClick={handleSaveCategory}
-                      className="px-3 py-1 text-xs font-bold bg-[#0B1528] text-white rounded-lg hover:bg-[#162744] cursor-pointer"
+                      className="px-3 py-1 text-xs font-bold bg-orange-500 text-white rounded-lg hover:bg-orange-600 cursor-pointer"
                     >
                       Save Category
                     </button>
@@ -1155,12 +1176,12 @@ export default function AddItem({
             </div>
 
             {/* QUICK-CREATE 2: NEW BRAND */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3">
+            <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3">
               <div className="flex gap-4">
                 {/* PREVIEW BOX */}
                 <div className="w-20 shrink-0 space-y-1">
                   <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">New Brand</span>
-                  <div className="h-20 w-20 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center font-black text-2xl text-slate-400">
+                  <div className="h-20 w-20 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center font-black text-2xl text-slate-400">
                     {brandForm.name ? brandForm.name[0].toUpperCase() : '?'}
                   </div>
                 </div>
@@ -1176,7 +1197,7 @@ export default function AddItem({
                         placeholder="e.g., Nike"
                         value={brandForm.name}
                         onChange={(e) => setBrandForm((prev) => ({ ...prev, name: e.target.value }))}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                       />
                     </div>
                     <div className="space-y-0.5">
@@ -1186,7 +1207,7 @@ export default function AddItem({
                         min="0"
                         value={brandForm.displayOrder}
                         onChange={(e) => setBrandForm((prev) => ({ ...prev, displayOrder: e.target.value }))}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -1202,7 +1223,7 @@ export default function AddItem({
                     <button
                       type="button"
                       onClick={handleSaveBrand}
-                      className="px-3 py-1 text-xs font-bold bg-[#0B1528] text-white rounded-lg hover:bg-[#162744] cursor-pointer"
+                      className="px-3 py-1 text-xs font-bold bg-orange-500 text-white rounded-lg hover:bg-orange-600 cursor-pointer"
                     >
                       Save Brand
                     </button>
@@ -1212,12 +1233,12 @@ export default function AddItem({
             </div>
 
             {/* QUICK-CREATE 3: NEW UNIT */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3">
+            <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3">
               <div className="flex gap-4">
                 {/* PREVIEW BOX */}
                 <div className="w-20 shrink-0 space-y-1">
                   <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">New Unit</span>
-                  <div className="h-20 w-20 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center font-black text-sm text-sky-800">
+                  <div className="h-20 w-20 rounded-md bg-sky-50 border border-sky-100 flex items-center justify-center font-black text-sm text-sky-800">
                     {unitForm.name ? unitForm.name.slice(0, 3).toUpperCase() : 'NOS'}
                   </div>
                 </div>
@@ -1233,7 +1254,7 @@ export default function AddItem({
                     <select
                       value={unitForm.uom}
                       onChange={(e) => setUnitForm((prev) => ({ ...prev, uom: e.target.value }))}
-                      className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                      className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                     >
                       <option value="NOS - NUMBERS">NOS - NUMBERS</option>
                       <option value="PCS - PIECES">PCS - PIECES</option>
@@ -1248,7 +1269,7 @@ export default function AddItem({
                         placeholder="e.g., Kilogram"
                         value={unitForm.name}
                         onChange={(e) => setUnitForm((prev) => ({ ...prev, name: e.target.value }))}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                       />
                       <input
                         type="number"
@@ -1257,7 +1278,7 @@ export default function AddItem({
                         placeholder="Decimals (0)"
                         value={unitForm.decimalPlaces}
                         onChange={(e) => setUnitForm((prev) => ({ ...prev, decimalPlaces: e.target.value }))}
-                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0B1528]"
+                        className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-md text-xs font-semibold focus:outline-none focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -1273,7 +1294,7 @@ export default function AddItem({
                     <button
                       type="button"
                       onClick={handleSaveUnit}
-                      className="px-3 py-1 text-xs font-bold bg-[#0B1528] text-white rounded-lg hover:bg-[#162744] cursor-pointer"
+                      className="px-3 py-1 text-xs font-bold bg-orange-500 text-white rounded-lg hover:bg-orange-600 cursor-pointer"
                     >
                       Save Unit
                     </button>
@@ -1289,7 +1310,7 @@ export default function AddItem({
         {/* ----------------------------------------------------------- */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* CARD 1: ITEM IMAGE */}
-          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3.5 flex flex-col justify-between">
+          <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3.5 flex flex-col justify-between">
             <div>
               <h2 className="text-base font-extrabold text-slate-900 mb-2">Item Image</h2>
               <input
@@ -1301,7 +1322,7 @@ export default function AddItem({
               />
 
               {itemImage ? (
-                <div className="relative group rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 aspect-square flex items-center justify-center">
+                <div className="relative group rounded-md overflow-hidden border border-slate-200 bg-slate-50 aspect-square flex items-center justify-center">
                   {itemImage.startsWith('http') || itemImage.startsWith('data:') ? (
                     <img src={itemImage} alt="Item" className="h-full w-full object-cover" />
                   ) : (
@@ -1319,7 +1340,7 @@ export default function AddItem({
               ) : (
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-200 hover:border-slate-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-slate-50/50"
+                  className="border-2 border-dashed border-slate-200 hover:border-slate-400 rounded-md p-6 text-center cursor-pointer transition-colors bg-slate-50/50"
                 >
                   <svg className="w-8 h-8 mx-auto text-slate-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -1334,7 +1355,7 @@ export default function AddItem({
               type="button"
               onClick={handleGenerateWithAi}
               disabled={isGeneratingAi}
-              className="w-full py-2 px-3 border border-slate-200 hover:border-slate-300 rounded-xl text-xs font-extrabold text-slate-700 bg-white hover:bg-slate-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+              className="w-full py-2 px-3 border border-slate-200 hover:border-slate-300 rounded-md text-xs font-extrabold text-slate-700 bg-white hover:bg-slate-50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
             >
               <span className="text-purple-600">✨</span>
               {isGeneratingAi ? 'Generating image...' : 'Generate with AI'}
@@ -1342,7 +1363,7 @@ export default function AddItem({
           </div>
 
           {/* CARD 2: AVAILABILITY */}
-          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-4">
+          <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-4">
             <h2 className="text-base font-extrabold text-slate-900">Availability</h2>
 
             <div className="space-y-4">
@@ -1361,7 +1382,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setAvailableForSale(!availableForSale)}
                   className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    availableForSale ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    availableForSale ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1387,7 +1408,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setIsFavorite(!isFavorite)}
                   className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    isFavorite ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    isFavorite ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1401,7 +1422,7 @@ export default function AddItem({
           </div>
 
           {/* CARD 3: BEHAVIOR */}
-          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3">
+          <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3">
             <h2 className="text-base font-extrabold text-slate-900">Behavior</h2>
 
             <div className="space-y-3">
@@ -1415,7 +1436,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setTrackStock(!trackStock)}
                   className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    trackStock ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    trackStock ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1436,7 +1457,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setOpenItem(!openItem)}
                   className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    openItem ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    openItem ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1457,7 +1478,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setWeighingScale(!weighingScale)}
                   className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    weighingScale ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    weighingScale ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1478,7 +1499,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setTrackSerial(!trackSerial)}
                   className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    trackSerial ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    trackSerial ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1499,7 +1520,7 @@ export default function AddItem({
                   type="button"
                   onClick={() => setIsService(!isService)}
                   className={`w-9 h-5 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                    isService ? 'bg-[#0B1528]' : 'bg-slate-200'
+                    isService ? 'bg-orange-500' : 'bg-slate-200'
                   }`}
                 >
                   <div
@@ -1513,7 +1534,7 @@ export default function AddItem({
           </div>
 
           {/* CARD 4: DIETARY TAGS */}
-          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-2xs space-y-3">
+          <div className="bg-white rounded-lg p-5 border border-slate-200/90 shadow-2xs space-y-3">
             <h2 className="text-base font-extrabold text-slate-900">Dietary Tags</h2>
 
             <div className="flex flex-wrap gap-1.5">

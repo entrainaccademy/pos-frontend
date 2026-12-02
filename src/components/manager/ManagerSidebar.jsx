@@ -27,19 +27,15 @@ export default function ManagerSidebar({
   const NavContent = () => (
     <div className="flex h-full flex-col justify-between p-3 select-none overflow-y-auto">
       <div>
-        {/* Header Branding */}
-        <div className="mb-4 flex items-center gap-2.5 px-2 py-1.5 border-b border-slate-200 pb-3">
-          <div className="h-7 w-7 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-xs tracking-tight shrink-0 shadow-xs">
-            POS
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-sm font-bold tracking-tight text-slate-900 leading-none">
-              NexPOS
-            </h1>
-            <span className="text-[10px] text-slate-500 font-medium">
-              Manager Portal
-            </span>
-          </div>
+        {/* Header Branding (Wordmark Only) */}
+        <div className="mb-4 flex items-center justify-between px-2 py-1.5 border-b border-slate-200 pb-3">
+          <span className="text-lg font-black tracking-tight leading-none select-none">
+            <span className="text-slate-900">Nex</span>
+            <span className="text-orange-500">POS</span>
+          </span>
+          <span className="text-[10px] text-slate-500 font-medium">
+            Manager Portal
+          </span>
         </div>
 
         {/* Navigation List */}
@@ -390,7 +386,7 @@ export default function ManagerSidebar({
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-black/40 transition-opacity"
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative flex w-64 max-w-[85vw] flex-1 flex-col bg-white shadow-xl">

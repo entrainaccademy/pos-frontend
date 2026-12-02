@@ -210,7 +210,7 @@ export default function SuperAdminDashboard({ token, user, onLogout }) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-slate-900 leading-none">
-                Platform Super Admin
+                NexPOS Platform Super Admin
               </h1>
               <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[9px] font-semibold text-purple-700 border border-purple-200">
                 Multi-Tenant Master
@@ -482,7 +482,7 @@ export default function SuperAdminDashboard({ token, user, onLogout }) {
       {/* CREATE SHOP MODAL */}
       {showCreateModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto"
           onClick={() => setShowCreateModal(false)}
         >
           <div
@@ -630,7 +630,7 @@ export default function SuperAdminDashboard({ token, user, onLogout }) {
       {/* RESET ADMIN PASSWORD MODAL */}
       {showResetModal && selectedShop && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           onClick={() => setShowResetModal(false)}
         >
           <div
@@ -691,7 +691,7 @@ export default function SuperAdminDashboard({ token, user, onLogout }) {
       {/* PERFORMANCE DRILLDOWN MODAL */}
       {showDrilldownModal && selectedShop && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto"
           onClick={() => setShowDrilldownModal(false)}
         >
           <div

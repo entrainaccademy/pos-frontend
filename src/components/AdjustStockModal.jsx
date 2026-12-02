@@ -82,7 +82,7 @@ export default function AdjustStockModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40">
       <div className="relative w-full max-w-lg rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">

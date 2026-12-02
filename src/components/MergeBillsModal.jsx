@@ -79,27 +79,24 @@ export default function MergeBillsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl my-auto"
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-lg bg-white shadow-xl my-auto border border-slate-200 select-none"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         {/* Modal Toolbar */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-6 py-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🔀</span>
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900">Merge Open Bills</h2>
-              <p className="text-[11px] font-medium text-slate-500">Combine two unpaid tables or takeaway orders</p>
-            </div>
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Merge Open Bills</h2>
+            <p className="text-xs text-slate-500 mt-0.5">Combine two unpaid tables or takeaway orders</p>
           </div>
           <button
             type="button"
-            className="cursor-pointer text-sm text-slate-400 hover:text-slate-700"
+            className="cursor-pointer text-xs text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors"
             onClick={onClose}
             title="Close dialog"
           >
@@ -108,11 +105,11 @@ export default function MergeBillsModal({
         </div>
 
         {/* Modal Body */}
-        <div className="flex flex-col gap-4 p-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-3.5 p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {/* Target */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="target-bill-select" className="text-xs font-bold text-slate-700">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="target-bill-select" className="text-xs font-medium text-slate-700">
                 Destination Bill (Keep):
               </label>
               <select
@@ -126,7 +123,7 @@ export default function MergeBillsModal({
                     if (other) setSourceId(other.id);
                   }
                 }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               >
                 {openBills.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -137,8 +134,8 @@ export default function MergeBillsModal({
             </div>
 
             {/* Source */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="source-bill-select" className="text-xs font-bold text-slate-700">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="source-bill-select" className="text-xs font-medium text-slate-700">
                 Source Bill (To Absorb):
               </label>
               <select
@@ -152,7 +149,7 @@ export default function MergeBillsModal({
                     if (other) setTargetId(other.id);
                   }
                 }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-600"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               >
                 {openBills
                   .filter((b) => b.id !== targetId)
@@ -166,42 +163,42 @@ export default function MergeBillsModal({
           </div>
 
           {/* Resulting Order Type Options */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <span className="text-xs font-bold text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-slate-200 bg-slate-50 p-2.5">
+            <span className="text-xs font-medium text-slate-700">
               Resulting Dining Mode:
             </span>
-            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
+            <div className="flex items-center gap-1 rounded border border-slate-200 bg-white p-0.5">
               <button
                 type="button"
-                className={`cursor-pointer rounded-md px-3 py-1 text-xs font-bold transition-all ${
+                className={`cursor-pointer rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   resultingServiceType === 'Takeaway'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
                 onClick={() => setResultingServiceType('Takeaway')}
               >
-                🛍️ Takeaway
+                Takeaway
               </button>
               <button
                 type="button"
-                className={`cursor-pointer rounded-md px-3 py-1 text-xs font-bold transition-all ${
+                className={`cursor-pointer rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   resultingServiceType === 'Dine in'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
                 onClick={() => setResultingServiceType('Dine in')}
               >
-                🍽️ Dine In
+                Dine In
               </button>
 
               {resultingServiceType === 'Dine in' && (
-                <div className="ml-1 flex items-center gap-1 border-l border-slate-300 pl-2 text-xs font-bold text-slate-700">
-                  <span>Table:</span>
+                <div className="ml-1 flex items-center gap-1 border-l border-slate-300 pl-2 text-xs text-slate-700">
+                  <span className="font-medium">Table:</span>
                   <select
                     id="merge-table-select"
                     value={resultingTableNumber}
                     onChange={(e) => setResultingTableNumber(e.target.value)}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-bold outline-none"
+                    className="h-6 rounded border border-slate-300 bg-white px-1.5 text-xs font-medium outline-none"
                   >
                     {[...Array(12).keys()].map((i) => (
                       <option key={i + 1} value={`T-${i + 1}`}>
@@ -215,20 +212,20 @@ export default function MergeBillsModal({
           </div>
 
           {/* Merged Items Preview */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
-            <h4 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="rounded-md border border-slate-200 bg-white p-3.5">
+            <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               Preview Combined Items ({mergedPreview.length} unique items):
             </h4>
-            <div className="flex flex-col gap-2 max-h-36 overflow-y-auto border-b border-dashed border-slate-200 pb-3 mb-3">
+            <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto border-b border-slate-200 pb-2.5 mb-2.5">
               {mergedPreview.map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-900">
-                    {item.icon || '🍰'} {item.name}
+                  <span className="font-medium text-slate-900">
+                    {item.name}
                   </span>
-                  <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 border border-slate-200">
                     x {item.quantity}
                   </span>
-                  <span className="font-black text-slate-900">
+                  <span className="font-bold text-slate-900">
                     ₹{item.price * item.quantity}
                   </span>
                 </div>
@@ -237,33 +234,33 @@ export default function MergeBillsModal({
 
             <div className="flex items-center justify-between text-xs font-medium text-slate-600">
               <span>Estimated Merged Total (incl. 5% GST):</span>
-              <strong className="text-lg font-black text-blue-700">₹{mergedTotal}</strong>
+              <strong className="text-sm font-bold text-slate-900">₹{mergedTotal}</strong>
             </div>
           </div>
 
           {/* Warning confirmation note */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
             <span>
-              ⚠️ <strong>Note:</strong> Merging combines matching item quantities into &ldquo;{targetBill?.title}&rdquo; and closes &ldquo;{sourceBill?.title}&rdquo;.
+              <strong>Note:</strong> Merging combines matching item quantities into &ldquo;{targetBill?.title}&rdquo; and closes &ldquo;{sourceBill?.title}&rdquo;.
             </span>
           </div>
         </div>
 
         {/* Modal Actions */}
-        <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+        <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
           <button
             type="button"
-            className="cursor-pointer rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all"
+            className="cursor-pointer h-8 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
             onClick={onClose}
           >
             Cancel
           </button>
           <button
             type="button"
-            className="cursor-pointer rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-95"
+            className="cursor-pointer h-8 rounded-md bg-orange-500 hover:bg-orange-600 px-4 text-xs font-medium text-white shadow-2xs transition-colors"
             onClick={handleMergeSubmit}
           >
-            🔀 Confirm &amp; Merge
+            Confirm &amp; Merge
           </button>
         </div>
       </div>

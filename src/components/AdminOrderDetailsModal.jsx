@@ -1,6 +1,41 @@
+import { useState, useEffect } from 'react';
 import { formatKolkataDateTime } from '../utils/dateUtils';
+import {
+  cancelOrderWithStockRestore,
+  refundOrderWithStockRestore,
+} from '../services/api';
 
-export default function AdminOrderDetailsModal({ order, isOpen, onClose, onReprintKOT }) {
+export default function AdminOrderDetailsModal({
+  order,
+  isOpen,
+  onClose,
+  onReprintKOT,
+  onOrderUpdated,
+  token,
+}) {
+  const [actionMode, setActionMode] = useState(null); // null | 'cancel' | 'refund'
+  const [actionReason, setActionReason] = useState('');
+  const [refundQtys, setRefundQtys] = useState({});
+  const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+
+  useEffect(() => {
+    if (order && isOpen) {
+      setActionMode(null);
+      setActionReason('');
+      setActionError('');
+      setActionSuccess('');
+      const initial = {};
+      (order.items || []).forEach((it, idx) => {
+        const key = it._id || idx;
+        const remaining = Math.max(0, Number(it.quantity || 0) - Number(it.refundedQuantity || 0));
+        initial[key] = remaining;
+      });
+      setRefundQtys(initial);
+    }
+  }, [order, isOpen]);
+
   if (!isOpen || !order) return null;
 
   const items = order.items || [];
@@ -9,10 +44,80 @@ export default function AdminOrderDetailsModal({ order, isOpen, onClose, onRepri
   const tax = Number(order.tax) || 0;
   const total = Number(order.total) || 0;
   const isCash = order.paymentMethod === 'Cash';
+  const isClosed =
+    order.orderStatus === 'CANCELLED' ||
+    order.orderStatus === 'REFUNDED' ||
+    order.paymentStatus === 'CANCELLED' ||
+    order.paymentStatus === 'REFUNDED' ||
+    order.stockRestored;
+
+  const handleCancelOrder = async () => {
+    setActionError('');
+    setActionSuccess('');
+    setIsProcessingAction(true);
+    try {
+      const res = await cancelOrderWithStockRestore(
+        order._id || order.orderNumber,
+        actionReason.trim() || 'Cancelled from Order Details',
+        token
+      );
+      setActionSuccess(res.message || 'Order cancelled and inventory restored.');
+      setActionMode(null);
+      if (onOrderUpdated) onOrderUpdated(res.data);
+      window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: res.data }));
+    } catch (err) {
+      setActionError(err.message || 'Failed to cancel order');
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  const handleRefundOrder = async () => {
+    setActionError('');
+    setActionSuccess('');
+    const selectedItems = items
+      .map((it, idx) => {
+        const key = it._id || idx;
+        const qty = Number(refundQtys[key] || 0);
+        if (qty <= 0) return null;
+        return {
+          itemId: it._id,
+          recipeId: it.recipeId,
+          name: it.name,
+          quantity: qty,
+        };
+      })
+      .filter(Boolean);
+
+    if (selectedItems.length === 0) {
+      setActionError('Select at least 1 item quantity to refund.');
+      return;
+    }
+
+    setIsProcessingAction(true);
+    try {
+      const res = await refundOrderWithStockRestore(
+        order._id || order.orderNumber,
+        {
+          items: selectedItems,
+          reason: actionReason.trim() || 'Refund processed',
+        },
+        token
+      );
+      setActionSuccess(res.message || 'Refund processed and inventory restored.');
+      setActionMode(null);
+      if (onOrderUpdated) onOrderUpdated(res.data);
+      window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: res.data }));
+    } catch (err) {
+      setActionError(err.message || 'Failed to process refund');
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-2xs overflow-y-auto"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -137,16 +242,148 @@ export default function AdminOrderDetailsModal({ order, isOpen, onClose, onRepri
                 <span>₹{Number(order.cashReceived || total).toFixed(2)} / ₹{Number(order.changeDue || 0).toFixed(2)}</span>
               </div>
             )}
+            {Number(order.refundedAmount || 0) > 0 && (
+              <div className="flex justify-between text-[11px] text-rose-700 font-semibold pt-1">
+                <span className="font-sans">Refunded Amount</span>
+                <span>-₹{Number(order.refundedAmount).toFixed(2)}</span>
+              </div>
+            )}
           </div>
+
+          {actionError && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-medium">
+              {actionError}
+            </div>
+          )}
+
+          {actionSuccess && (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 font-medium">
+              {actionSuccess}
+            </div>
+          )}
+
+          {!isClosed && actionMode === 'cancel' && (
+            <div className="rounded-md border border-rose-200 bg-rose-50/70 p-3 space-y-2.5">
+              <div className="font-semibold text-rose-900">
+                Cancel Bill &amp; Restore Inventory Stock
+              </div>
+              <input
+                type="text"
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Reason for cancellation (e.g. Customer cancelled)"
+                className="w-full h-8 rounded-md border border-rose-200 bg-white px-2.5 text-xs text-slate-800"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActionMode(null)}
+                  className="px-3 py-1 rounded border border-slate-300 bg-white text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingAction}
+                  onClick={handleCancelOrder}
+                  className="px-3 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {isProcessingAction ? 'Cancelling...' : 'Confirm Cancel & Restore Stock'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!isClosed && actionMode === 'refund' && (
+            <div className="rounded-md border border-amber-200 bg-amber-50/70 p-3 space-y-2.5">
+              <div className="font-semibold text-amber-900">
+                Partial / Full Refund &amp; Stock Restoration
+              </div>
+              <div className="space-y-1.5">
+                {items.map((it, idx) => {
+                  const key = it._id || idx;
+                  const maxRefundable = Math.max(0, Number(it.quantity || 0) - Number(it.refundedQuantity || 0));
+                  return (
+                    <div key={key} className="flex items-center justify-between gap-2 bg-white rounded border border-amber-200/80 px-2.5 py-1.5">
+                      <div className="text-xs font-medium text-slate-800">
+                        {it.name} <span className="text-slate-400">(refundable: {maxRefundable})</span>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxRefundable}
+                        value={refundQtys[key] ?? 0}
+                        onChange={(e) =>
+                          setRefundQtys((prev) => ({
+                            ...prev,
+                            [key]: Math.min(maxRefundable, Math.max(0, Number(e.target.value) || 0)),
+                          }))
+                        }
+                        className="w-16 h-7 rounded border border-slate-300 px-2 text-xs text-center font-semibold"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Reason for refund"
+                className="w-full h-8 rounded-md border border-amber-200 bg-white px-2.5 text-xs text-slate-800"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActionMode(null)}
+                  className="px-3 py-1 rounded border border-slate-300 bg-white text-xs font-medium text-slate-700 cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingAction}
+                  onClick={handleRefundOrder}
+                  className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {isProcessingAction ? 'Refunding...' : 'Confirm Refund & Restore Stock'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
           <span className="text-xs text-slate-500 font-medium">
             Cashier: <strong className="text-slate-800">{order.cashierName || 'Counter Staff'}</strong>
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {!isClosed && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionError('');
+                    setActionMode(actionMode === 'refund' ? null : 'refund');
+                  }}
+                  className="cursor-pointer rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 px-3 py-1.5 text-xs font-medium transition-colors"
+                >
+                  Refund Items
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionError('');
+                    setActionMode(actionMode === 'cancel' ? null : 'cancel');
+                  }}
+                  className="cursor-pointer rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3 py-1.5 text-xs font-medium transition-colors"
+                >
+                  Cancel Bill
+                </button>
+              </>
+            )}
             {onReprintKOT && (
               <button
                 type="button"

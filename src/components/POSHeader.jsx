@@ -37,10 +37,10 @@ export default function POSHeader({
         {/* Brand */}
         <div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-sm sm:text-base font-black tracking-tight text-slate-900">
+            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900">
               NexPOS
             </span>
-            <span className="hidden sm:inline-block rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold tracking-wide text-blue-700">
+            <span className="hidden sm:inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase bg-orange-50 text-orange-700 border border-orange-200">
               POS
             </span>
           </div>
@@ -50,40 +50,38 @@ export default function POSHeader({
         </div>
 
         {/* Order Mode Switcher (Takeaway vs Dine In) */}
-        <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-0.5 sm:p-1">
+        <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 p-0.5">
           <button
             type="button"
-            className={`cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-bold transition-all active:scale-95 ${
+            className={`cursor-pointer inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
               serviceType === 'Takeaway'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
             onClick={() => setServiceType('Takeaway')}
           >
-            <span>🛍️</span>
-            <span className="hidden xs:inline sm:inline">Takeaway</span>
+            Takeaway
           </button>
 
           <button
             type="button"
-            className={`cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-xs font-bold transition-all active:scale-95 ${
+            className={`cursor-pointer inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
               serviceType === 'Dine in'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
             onClick={() => setServiceType('Dine in')}
           >
-            <span>🍽️</span>
-            <span className="hidden xs:inline sm:inline">Dine In</span>
+            Dine In
           </button>
 
           {serviceType === 'Dine in' && (
-            <div className="ml-0.5 sm:ml-1 flex items-center gap-1 border-l border-slate-300 pl-1.5 sm:pl-2 text-xs font-bold text-slate-700">
+            <div className="ml-1 flex items-center gap-1.5 border-l border-slate-300 pl-2 text-xs font-medium text-slate-700">
               <span className="hidden sm:inline">Table:</span>
               <select
                 value={tableNumber}
                 onChange={(e) => setTableNumber(e.target.value)}
-                className="cursor-pointer rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-bold text-slate-900 outline-none focus:border-blue-600"
+                className="cursor-pointer h-7 rounded border border-slate-300 bg-white px-1.5 text-xs font-medium text-slate-900 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               >
                 {[...Array(12).keys()].map((i) => (
                   <option key={i + 1} value={`T-${i + 1}`}>
@@ -99,8 +97,10 @@ export default function POSHeader({
       {/* Header Actions & Status */}
       <div className="flex items-center gap-2">
         {/* Live Clock */}
-        <div className="hidden md:flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
-          <span className="text-[11px] text-slate-400">🕒</span>
+        <div className="hidden md:flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 h-8 text-xs font-medium text-slate-600">
+          <svg className="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
           <span>{formattedTime}</span>
         </div>
 
@@ -108,13 +108,12 @@ export default function POSHeader({
         <button
           type="button"
           onClick={onOpenHistory}
-          className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition-all hover:bg-slate-50 hover:border-slate-300 active:scale-95"
+          className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 h-8 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
           title="View recent orders and reprint KOT receipts"
         >
-          <span>📋</span>
-          <span className="hidden sm:inline">Past Orders</span>
+          <span>Past Orders</span>
           {orderHistoryCount > 0 && (
-            <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-black text-slate-700">
+            <span className="rounded bg-slate-100 border border-slate-200 px-1 py-0.2 text-[10px] font-bold text-slate-700">
               {orderHistoryCount}
             </span>
           )}
@@ -125,53 +124,47 @@ export default function POSHeader({
           <button
             type="button"
             onClick={onOpenMenuManagement}
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-blue-700 shadow-2xs transition-all hover:bg-blue-100 hover:border-blue-300 active:scale-95"
+            className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 h-8 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
             title="Open Menu Management (Add items, modify prices, toggle stock)"
           >
-            <span>🍰</span>
-            <span className="hidden sm:inline">Menu Management</span>
-            <span className="sm:hidden">Menu</span>
+            <span>Menu Management</span>
           </button>
         )}
 
         {/* Admin Session Controls */}
         {isAdminLoggedIn ? (
-          <div className="flex items-center gap-1 sm:gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 p-1">
+          <div className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 p-0.5">
             <span
-              className="hidden xl:inline-flex max-w-[130px] items-center gap-1 truncate rounded-lg bg-blue-100 px-2 py-1 text-[11px] font-bold text-blue-800"
+              className="hidden xl:inline-flex max-w-[130px] items-center gap-1 truncate rounded bg-white border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700"
               title={adminUser?.email || 'Admin'}
             >
-              👤 <span className="truncate">{adminUser?.email || 'Admin'}</span>
+              <span className="truncate">{adminUser?.email || 'Admin'}</span>
             </span>
             <button
               type="button"
-              className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 sm:px-3 py-1 text-xs font-bold text-white shadow-2xs transition-all hover:bg-blue-700 active:scale-95"
+              className="cursor-pointer inline-flex items-center gap-1 rounded bg-orange-500 px-2.5 h-7 text-xs font-medium text-white shadow-xs transition-colors hover:bg-orange-600"
               onClick={onOpenAdminDashboard}
               title="Open Admin Dashboard"
             >
-              <span>📊</span>
-              <span className="hidden sm:inline">Dashboard</span>
+              Dashboard
             </button>
             <button
               type="button"
-              className="cursor-pointer rounded-lg bg-red-100 px-2 sm:px-2.5 py-1 text-xs font-bold text-red-700 transition-all hover:bg-red-200 active:scale-95"
+              className="cursor-pointer rounded border border-rose-200 bg-white px-2 h-7 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50"
               onClick={onAdminLogout}
               title="Logout of Admin"
             >
-              <span className="hidden sm:inline">Logout</span>
-              <span className="sm:hidden">🚪</span>
+              Logout
             </button>
           </div>
         ) : (
           <button
             type="button"
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition-all hover:border-slate-400 hover:text-slate-900 active:scale-95"
+            className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 h-8 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
             onClick={onOpenAdminLogin}
             title="Sign in as Administrator"
           >
-            <span>🔒</span>
-            <span className="hidden sm:inline">Admin Login</span>
-            <span className="sm:hidden">Admin</span>
+            <span>Admin Login</span>
           </button>
         )}
 

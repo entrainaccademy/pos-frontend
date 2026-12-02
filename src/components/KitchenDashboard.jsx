@@ -61,7 +61,7 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold text-white tracking-tight">Kitchen Display System (KDS)</h1>
+              <h1 className="text-sm font-bold text-white tracking-tight">NexPOS Kitchen Display (KDS)</h1>
               <span className="rounded px-1.5 py-0.5 bg-orange-500/20 text-orange-300 border border-orange-500/30 text-[10px] font-semibold uppercase tracking-wider">
                 Live Feed
               </span>

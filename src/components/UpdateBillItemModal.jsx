@@ -70,31 +70,26 @@ export default function UpdateBillItemModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl bg-white shadow-2xl my-auto text-slate-900"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-lg bg-white shadow-xl my-auto text-slate-900 border border-slate-200 select-none"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-lg">
-              {item.icon || (item.category === 'Drink' ? '🥤' : '🍰')}
-            </span>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Update Item in Bill</h2>
-              <p className="text-[11px] font-medium text-slate-500 truncate max-w-[240px]">
-                {item.name}
-              </p>
-            </div>
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Update Item in Bill</h2>
+            <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[280px]">
+              {item.name}
+            </p>
           </div>
           <button
             type="button"
-            className="cursor-pointer text-sm text-slate-400 hover:text-slate-700"
+            className="cursor-pointer text-xs text-slate-400 hover:text-slate-700 p-1 rounded hover:bg-slate-100 transition-colors"
             onClick={onClose}
             title="Close dialog"
           >
@@ -103,22 +98,22 @@ export default function UpdateBillItemModal({
         </div>
 
         {/* Form Body */}
-        <form className="flex flex-col gap-4 p-5" onSubmit={handleSubmit}>
+        <form className="flex flex-col gap-3.5 p-5" onSubmit={handleSubmit}>
           {errorMessage && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 font-medium">
-              ⚠️ {errorMessage}
+            <div className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700 font-medium">
+              {errorMessage}
             </div>
           )}
 
           {/* Quantity Controls */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="bill-item-qty" className="text-xs font-bold text-slate-700">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="bill-item-qty" className="text-xs font-medium text-slate-700">
               Quantity:
             </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-base font-black text-slate-700 hover:bg-slate-100 active:scale-95"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100 transition-colors"
                 onClick={() => setQuantity((q) => Math.max(1, (parseInt(q, 10) || 1) - 1))}
               >
                 -
@@ -130,11 +125,11 @@ export default function UpdateBillItemModal({
                 step="1"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-300 bg-white py-2 text-center text-sm font-black text-slate-900 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                className="flex-1 h-8 rounded-md border border-slate-300 bg-white text-center text-xs font-bold text-slate-900 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               />
               <button
                 type="button"
-                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-base font-black text-slate-700 hover:bg-slate-100 active:scale-95"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100 transition-colors"
                 onClick={() => setQuantity((q) => (parseInt(q, 10) || 1) + 1)}
               >
                 +
@@ -142,15 +137,15 @@ export default function UpdateBillItemModal({
             </div>
 
             {/* Fast Quantity Presets */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1 pt-1">
               {[1, 2, 3, 5, 10].map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => setQuantity(preset)}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
+                  className={`cursor-pointer rounded px-2 py-0.5 text-xs font-medium transition-colors ${
                     numQuantity === preset
-                      ? 'bg-blue-600 text-white shadow-2xs'
+                      ? 'bg-slate-900 text-white shadow-2xs'
                       : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
                   }`}
                 >
@@ -161,23 +156,23 @@ export default function UpdateBillItemModal({
           </div>
 
           {/* Unit Price Override */}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between">
-              <label htmlFor="bill-item-price" className="text-xs font-bold text-slate-700">
+              <label htmlFor="bill-item-price" className="text-xs font-medium text-slate-700">
                 Unit Price (₹):
               </label>
               {originalPrice !== undefined && numPrice !== originalPrice && (
                 <button
                   type="button"
                   onClick={() => setPrice(originalPrice)}
-                  className="cursor-pointer text-[10px] font-bold text-blue-600 hover:underline"
+                  className="cursor-pointer text-[10px] font-medium text-orange-600 hover:underline"
                 >
                   Reset to ₹{originalPrice}
                 </button>
               )}
             </div>
             <div className="relative">
-              <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400">₹</span>
+              <span className="absolute left-2.5 top-1.5 text-xs text-slate-400">₹</span>
               <input
                 id="bill-item-price"
                 type="number"
@@ -186,26 +181,23 @@ export default function UpdateBillItemModal({
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder={String(originalPrice)}
-                className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs font-bold text-slate-900 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                className="w-full h-8 rounded-md border border-slate-300 bg-white pl-6 pr-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               />
             </div>
-            <span className="text-[10px] text-slate-400">
-              Customize or discount the unit price specifically for this customer order.
-            </span>
           </div>
 
           {/* Item Special Instructions / Notes */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="bill-item-notes" className="text-xs font-bold text-slate-700">
-              Special Instructions / Kitchen Notes:
+          <div className="flex flex-col gap-1">
+            <label htmlFor="bill-item-notes" className="text-xs font-medium text-slate-700">
+              Kitchen Instructions / Notes:
             </label>
             <input
               id="bill-item-notes"
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Extra chocolate, less sweet, parcel..."
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+              placeholder="e.g. Less sweet, extra ice, parcel..."
+              className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
             />
 
             {/* Quick Note Suggestions */}
@@ -215,7 +207,7 @@ export default function UpdateBillItemModal({
                   key={preset}
                   type="button"
                   onClick={() => handleAddPresetNote(preset)}
-                  className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 active:scale-95"
+                  className="cursor-pointer rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100 transition-colors"
                 >
                   + {preset}
                 </button>
@@ -224,15 +216,15 @@ export default function UpdateBillItemModal({
           </div>
 
           {/* Total Preview */}
-          <div className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs">
-            <span className="font-semibold text-slate-700">
+          <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs">
+            <span className="text-slate-600">
               Item Total ({numQuantity} × ₹{numPrice}):
             </span>
-            <span className="text-base font-black text-blue-700">₹{lineTotal}</span>
+            <span className="text-sm font-bold text-slate-900">₹{lineTotal}</span>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+          <div className="flex items-center justify-between border-t border-slate-200 pt-3">
             {onRemoveItem ? (
               <button
                 type="button"
@@ -240,7 +232,7 @@ export default function UpdateBillItemModal({
                   onRemoveItem(item.id);
                   onClose();
                 }}
-                className="cursor-pointer text-xs font-bold text-red-600 hover:text-red-700 hover:underline"
+                className="cursor-pointer text-xs font-medium text-red-600 hover:text-red-700 hover:underline"
               >
                 Remove from Bill
               </button>
@@ -250,13 +242,13 @@ export default function UpdateBillItemModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="cursor-pointer rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all"
+                className="cursor-pointer h-8 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="cursor-pointer rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition-all hover:bg-blue-700 active:scale-95"
+                className="cursor-pointer h-8 rounded-md bg-orange-500 hover:bg-orange-600 px-4 text-xs font-medium text-white shadow-2xs transition-colors"
               >
                 Update Item
               </button>
@@ -267,3 +259,4 @@ export default function UpdateBillItemModal({
     </div>
   );
 }
+
