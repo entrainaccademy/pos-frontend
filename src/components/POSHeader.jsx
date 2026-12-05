@@ -5,6 +5,7 @@ export default function POSHeader({
   setServiceType,
   tableNumber,
   setTableNumber,
+  tables = [],
   orderHistoryCount,
   onOpenHistory,
   onOpenMenuManagement,
@@ -79,15 +80,19 @@ export default function POSHeader({
             <div className="ml-1 flex items-center gap-1.5 border-l border-slate-300 pl-2 text-xs font-medium text-slate-700">
               <span className="hidden sm:inline">Table:</span>
               <select
-                value={tableNumber}
+                value={tables.some((t) => t.name === tableNumber) ? tableNumber : tables[0]?.name || ''}
                 onChange={(e) => setTableNumber(e.target.value)}
                 className="cursor-pointer h-7 rounded border border-slate-300 bg-white px-1.5 text-xs font-medium text-slate-900 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               >
-                {[...Array(12).keys()].map((i) => (
-                  <option key={i + 1} value={`T-${i + 1}`}>
-                    T-{i + 1}
-                  </option>
-                ))}
+                {tables.length === 0 ? (
+                  <option value="">No active tables</option>
+                ) : (
+                  tables.map((tbl) => (
+                    <option key={tbl._id || tbl.id || tbl.name} value={tbl.name}>
+                      {tbl.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           )}

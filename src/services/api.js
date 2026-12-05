@@ -6,7 +6,7 @@ if (!configuredBase.endsWith('/api')) {
 const API_BASE_URL = configuredBase;
 
 function resolvePosToken(token) {
-  if (token) return token;
+  if (typeof token === 'string' && token.trim()) return token;
   if (typeof window === 'undefined') return null;
   try {
     return (
@@ -448,12 +448,13 @@ export async function fetchSettings(token = null) {
 /**
  * Update business, billing, tax and printing settings (Admin only)
  */
-export async function updateSettings(settingsPayload, token) {
+export async function updateSettings(settingsPayload, token = null) {
+  const effectiveToken = resolvePosToken(token);
   const response = await fetch(`${API_BASE_URL}/settings`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
     },
     body: JSON.stringify(settingsPayload),
   });
@@ -545,10 +546,11 @@ export async function deleteStaff(id, token) {
 /**
  * Attendance APIs
  */
-export async function fetchAttendance(date, token) {
+export async function fetchAttendance(date, token = null) {
+  const effectiveToken = resolvePosToken(token);
   const params = date ? `?date=${encodeURIComponent(date)}` : '';
   const response = await fetch(`${API_BASE_URL}/manager/attendance${params}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
   });
   const data = await response.json();
   return data.data || [];
@@ -769,6 +771,18 @@ export async function fetchUsers(token, { search, role, status } = {}) {
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load users');
   return data.data || [];
+}
+
+export async function fetchRoles(token) {
+  const response = await fetch(`${API_BASE_URL}/users/roles`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load roles');
+  return {
+    roles: data.data || [],
+    canManageRoles: !!data.canManageRoles,
+  };
 }
 
 export async function createUser(payload, token) {
@@ -1387,5 +1401,197 @@ export async function createStockTransfer(payload, token = null) {
   });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create stock transfer');
+  return data.data;
+}
+
+// ==========================================
+// AUTH LOGOUT ATTENDANCE API
+// ==========================================
+export async function logoutWithAttendance(token = null) {
+  const effectiveToken = resolvePosToken(token);
+  if (!effectiveToken) return { success: true };
+  try {
+    const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${effectiveToken}`,
+      },
+    });
+    return await response.json();
+  } catch (err) {
+    console.warn('Logout attendance notification warning:', err.message);
+    return { success: false };
+  }
+}
+
+// ==========================================
+// RESTAURANT TABLE MANAGEMENT & SETTLEMENT APIs
+// ==========================================
+export async function fetchTables({ activeOnly = false } = {}, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const params = activeOnly ? '?activeOnly=true' : '';
+  const response = await fetch(`${API_BASE_URL}/tables${params}`, {
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load restaurant tables.');
+  return data.data || [];
+}
+
+export async function createTable(payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create table.');
+  return data.data;
+}
+
+export async function updateTable(id, payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update table.');
+  return data.data;
+}
+
+export async function toggleTableStatus(id, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/${encodeURIComponent(id)}/toggle`, {
+    method: 'PATCH',
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to toggle table status.');
+  return data.data;
+}
+
+export async function deleteTable(id, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {},
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to delete table.');
+  return data;
+}
+
+export async function settleTableOrder(idOrNumber, payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(idOrNumber)}/settle`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to generate final customer bill.');
+  return data.data;
+}
+
+export async function transferTable(sourceTableId, destinationTableId, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/transfer`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify({ sourceTableId, destinationTableId }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to transfer table order.');
+  return data.data;
+}
+
+export async function mergeTables(primaryTableId, secondaryTableIds, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/merge`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify({ primaryTableId, secondaryTableIds }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to merge tables.');
+  return data.data;
+}
+
+export async function unmergeTables(tableId, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/tables/unmerge`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify({ tableId }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to unmerge tables.');
+  return data.data;
+}
+
+export async function addItemsToOrder(orderIdOrNumber, payload, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderIdOrNumber)}/add-items`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to add items to order.');
+  return { order: data.data, newKot: data.newKot };
+}
+
+export async function updateOrderStatus(orderIdOrNumber, orderStatus, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/orders/${encodeURIComponent(orderIdOrNumber)}/status`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify({ orderStatus }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to update order status.');
+  return data.data;
+}
+
+export async function mergeOrders(targetOrderId, sourceOrderIds, token = null) {
+  const effectiveToken = resolvePosToken(token);
+  const response = await fetch(`${API_BASE_URL}/orders/merge`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(effectiveToken ? { Authorization: `Bearer ${effectiveToken}` } : {}),
+    },
+    body: JSON.stringify({ targetOrderId, sourceOrderIds }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to merge orders.');
   return data.data;
 }

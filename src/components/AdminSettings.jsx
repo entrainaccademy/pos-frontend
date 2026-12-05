@@ -30,6 +30,7 @@ export default function AdminSettings({
     showPhone: true,
     showTokenOnReceipt: true,
     showFooterNote: true,
+    enableTableBasedOrdering: false,
   });
 
   // Simulator sample price
@@ -79,6 +80,7 @@ export default function AdminSettings({
       const updated = await updateSettings(formData, effectiveToken);
       setFormData((prev) => ({ ...prev, ...updated }));
       setSaveSuccess(true);
+      window.dispatchEvent(new CustomEvent('laban_settings_updated', { detail: updated }));
       if (onSettingsSaved) {
         onSettingsSaved(updated);
       }
@@ -284,6 +286,33 @@ export default function AdminSettings({
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                     placeholder="Thank you for visiting! Please visit again."
                   />
+                </div>
+
+                {/* Enable Table-Based Ordering Toggle */}
+                <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <div className="pr-3">
+                    <div className="text-xs font-semibold text-slate-900">
+                      Enable Table-Based Ordering
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      When ON, cashiers select items first, choose an active restaurant table, print KOT, and generate the final bill after food service.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(formData.enableTableBasedOrdering)}
+                    onClick={() => handleChange('enableTableBasedOrdering', !formData.enableTableBasedOrdering)}
+                    className={`cursor-pointer relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      formData.enableTableBasedOrdering ? 'bg-orange-500' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                        formData.enableTableBasedOrdering ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
                 </div>
               </div>
             </div>

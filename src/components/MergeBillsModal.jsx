@@ -5,6 +5,7 @@ export default function MergeBillsModal({
   onClose,
   openBills,
   activeBillId,
+  tables = [],
   onConfirmMerge,
 }) {
   if (!isOpen || openBills.length < 2) return null;
@@ -28,7 +29,7 @@ export default function MergeBillsModal({
     targetBill?.serviceType || 'Takeaway'
   );
   const [resultingTableNumber, setResultingTableNumber] = useState(
-    targetBill?.tableNumber || 'T-1'
+    targetBill?.tableNumber || tables[0]?.name || ''
   );
 
   // Compute merged items preview by summing matching products
@@ -196,15 +197,19 @@ export default function MergeBillsModal({
                   <span className="font-medium">Table:</span>
                   <select
                     id="merge-table-select"
-                    value={resultingTableNumber}
+                    value={tables.some((t) => t.name === resultingTableNumber) ? resultingTableNumber : tables[0]?.name || ''}
                     onChange={(e) => setResultingTableNumber(e.target.value)}
                     className="h-6 rounded border border-slate-300 bg-white px-1.5 text-xs font-medium outline-none"
                   >
-                    {[...Array(12).keys()].map((i) => (
-                      <option key={i + 1} value={`T-${i + 1}`}>
-                        Table {i + 1}
-                      </option>
-                    ))}
+                    {tables.length === 0 ? (
+                      <option value="">No active tables</option>
+                    ) : (
+                      tables.map((tbl) => (
+                        <option key={tbl._id || tbl.id || tbl.name} value={tbl.name}>
+                          {tbl.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               )}

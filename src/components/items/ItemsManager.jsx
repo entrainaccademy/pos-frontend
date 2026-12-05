@@ -1243,7 +1243,14 @@ export default function ItemsManager({
                               {p.icon && p.icon !== '🍰' ? p.icon : p.name.charAt(0).toUpperCase()}
                             </div>
                             <div className="min-w-0">
-                              <span className="font-bold text-slate-900 block truncate">{p.name}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-slate-900 block truncate">{p.name}</span>
+                                {p.itemType === 'variants' && Array.isArray(p.variants) && p.variants.length > 0 && (
+                                  <span className="rounded bg-orange-50 border border-orange-200 px-1.5 py-0.2 text-[10px] font-bold text-orange-700 shrink-0">
+                                    {p.variants.length} Variants
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-[11px] text-slate-400 truncate">
                                 {(p.category || 'Dessert').toLowerCase()} · {p.brand || 'best'} · #{p.sku || '1000'}
                               </div>
@@ -1276,7 +1283,16 @@ export default function ItemsManager({
                         <td className="py-3 px-3">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500">✕ No</span>
                         </td>
-                        <td className="py-3 px-3 font-black text-slate-900 text-sm">₹{p.price?.toFixed(2)}</td>
+                        <td className="py-3 px-3 font-black text-slate-900 text-sm">
+                          {p.itemType === 'variants' && Array.isArray(p.variants) && p.variants.length > 0
+                            ? (() => {
+                                const prices = p.variants.map((v) => Number(v.price || 0)).filter((x) => !isNaN(x));
+                                const minP = Math.min(...prices);
+                                const maxP = Math.max(...prices);
+                                return minP === maxP ? `₹${minP.toFixed(2)}` : `₹${minP.toFixed(0)}–₹${maxP.toFixed(0)}`;
+                              })()
+                            : `₹${p.price?.toFixed(2)}`}
+                        </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-2">
                             <button

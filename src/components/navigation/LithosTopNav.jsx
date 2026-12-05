@@ -6,7 +6,6 @@ export default function LithosTopNav({
   activeTab = 'overview',
   onNavigateTab,
   onSwitchToPOS,
-  onOpenAi,
   onOpenSearch,
   onOpenNotifications,
   onOpenShortcuts,
@@ -26,15 +25,24 @@ export default function LithosTopNav({
     .join('')
     .toUpperCase() || 'AD';
 
-  const isDashboardActive =
-    activeTab === 'overview' ||
-    activeTab === 'dashboard' ||
-    (typeof window !== 'undefined' &&
-      (window.location.pathname === '/' || window.location.pathname === '/dashboard'));
+  const currentPath =
+    typeof window !== 'undefined'
+      ? window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/'
+      : '/';
 
   const isReportsActive =
-    activeTab === 'reports' ||
-    (typeof window !== 'undefined' && window.location.pathname === '/reports');
+    activeTab === 'reports' || currentPath === '/reports';
+
+  const isAiInsightsActive =
+    activeTab === 'ai_insights' || currentPath === '/ai-insights';
+
+  const isDashboardActive =
+    !isReportsActive &&
+    !isAiInsightsActive &&
+    (activeTab === 'overview' ||
+      activeTab === 'dashboard' ||
+      currentPath === '/' ||
+      currentPath === '/dashboard');
 
   return (
     <header
@@ -120,13 +128,23 @@ export default function LithosTopNav({
         {/* AI Insights Tab */}
         <button
           type="button"
-          onClick={onOpenAi}
-          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
-            isDarkMode ? 'text-slate-400 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+          onClick={() => {
+            if (onNavigateTab) onNavigateTab('ai_insights', null, '/ai-insights');
+          }}
+          className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
+            isAiInsightsActive
+              ? isDarkMode
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-900 shadow-xs'
+              : isDarkMode
+              ? 'text-slate-400 hover:text-white'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <span>AI Insights</span>
-          <span className="h-1.5 w-1.5 rounded-full bg-purple-500 animate-pulse" />
+          {isAiInsightsActive && (
+            <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
+          )}
         </button>
       </nav>
 
@@ -134,22 +152,6 @@ export default function LithosTopNav({
       {/* 3. RIGHT: UTILITY ICONS & PROFILE AVATAR                       */}
       {/* ============================================================== */}
       <div className="flex items-center gap-2">
-        {/* Ask Lio AI Button (Gradient Styling + ⌘K) */}
-        <button
-          type="button"
-          onClick={onOpenAi}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-linear-to-r from-orange-500 via-rose-500 to-purple-600 hover:from-orange-600 hover:via-rose-600 hover:to-purple-700 text-white font-medium text-xs shadow-xs transition-all duration-150 cursor-pointer hover:shadow-sm"
-          title="Ask Lio AI Assistant (⌘K or Alt+A)"
-        >
-          <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-            <path d="M12 2L14.4 7.2L20 8.4L16 12.3L17 18L12 15.2L7 18L8 12.3L4 8.4L9.6 7.2L12 2Z" />
-          </svg>
-          <span className="font-semibold">Ask Lio</span>
-          <kbd className="hidden sm:inline-block px-1 py-0.2 text-[10px] rounded bg-white/25 text-white font-mono">
-            ⌘K
-          </kbd>
-        </button>
-
         {/* Theme Toggle Button (Light/Dark Sun/Moon) */}
         <button
           type="button"

@@ -12,6 +12,7 @@ export default function AdminOrderDetailsModal({
   onReprintKOT,
   onOrderUpdated,
   token,
+  initialActionMode = null,
 }) {
   const [actionMode, setActionMode] = useState(null); // null | 'cancel' | 'refund'
   const [actionReason, setActionReason] = useState('');
@@ -22,7 +23,13 @@ export default function AdminOrderDetailsModal({
 
   useEffect(() => {
     if (order && isOpen) {
-      setActionMode(null);
+      const orderClosed =
+        order.orderStatus === 'CANCELLED' ||
+        order.orderStatus === 'REFUNDED' ||
+        order.paymentStatus === 'CANCELLED' ||
+        order.paymentStatus === 'REFUNDED' ||
+        Boolean(order.stockRestored);
+      setActionMode(initialActionMode && !orderClosed ? initialActionMode : null);
       setActionReason('');
       setActionError('');
       setActionSuccess('');
@@ -34,7 +41,7 @@ export default function AdminOrderDetailsModal({
       });
       setRefundQtys(initial);
     }
-  }, [order, isOpen]);
+  }, [order, isOpen, initialActionMode]);
 
   if (!isOpen || !order) return null;
 

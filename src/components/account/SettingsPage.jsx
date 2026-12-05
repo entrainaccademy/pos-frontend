@@ -6,6 +6,7 @@ export default function SettingsPage({
   user,
   isDarkMode = false,
   onToggleTheme,
+  onSettingsSaved,
 }) {
   const [activeSubTab, setActiveSubTab] = useState('general');
 
@@ -18,6 +19,7 @@ export default function SettingsPage({
   const [taxRate, setTaxRate] = useState('5.0');
 
   // Business Preferences State
+  const [enableTableBasedOrdering, setEnableTableBasedOrdering] = useState(false);
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(true);
   const [soundAlerts, setSoundAlerts] = useState(true);
   const [orderPrefix, setOrderPrefix] = useState('ORD-');
@@ -57,20 +59,23 @@ export default function SettingsPage({
   useEffect(() => {
     const loadSettings = async () => {
       try {
-        const s = await fetchSettings();
+        const s = await fetchSettings(token);
         if (s) {
-          if (s.storeName) setStoreName(s.storeName);
+          if (s.businessName || s.storeName) setStoreName(s.businessName || s.storeName);
           if (s.receiptHeader) setReceiptHeader(s.receiptHeader);
           if (s.receiptFooter) setReceiptFooter(s.receiptFooter);
           if (s.currency) setCurrency(s.currency);
-          if (s.taxRate !== undefined) setTaxRate(String(s.taxRate));
+          if (s.gstRate !== undefined || s.taxRate !== undefined) {
+            setTaxRate(String(s.gstRate ?? s.taxRate));
+          }
+          setEnableTableBasedOrdering(Boolean(s.enableTableBasedOrdering));
         }
       } catch (err) {
         console.warn('Settings load note:', err.message);
       }
     };
     loadSettings();
-  }, []);
+  }, [token]);
 
   const handleSaveAllSettings = async () => {
     setIsSaving(true);
@@ -79,23 +84,17 @@ export default function SettingsPage({
 
     try {
       const payload = {
-        storeName,
-        receiptHeader,
+        businessName: storeName,
         receiptFooter,
-        currency,
-        taxRate: parseFloat(taxRate) || 0,
-        autoPrintReceipt,
-        soundAlerts,
-        timezone,
-        compactMode,
-        lowStockAlerts,
-        dailySalesEmail,
-        idleTimeoutMinutes: parseInt(idleTimeoutMinutes, 10) || 30,
+        gstRate: parseFloat(taxRate) || 0,
+        enableTableBasedOrdering: Boolean(enableTableBasedOrdering),
       };
 
-      await updateSettings(payload, token);
+      const updated = await updateSettings(payload, token);
       localStorage.setItem('pos_language', selectedLanguage);
-      setSaveSuccess('All store settings and preferences saved successfully.');
+      window.dispatchEvent(new CustomEvent('laban_settings_updated', { detail: updated }));
+      if (onSettingsSaved) onSettingsSaved(updated);
+      setSaveSuccess('All store settings and preferences saved to database successfully.');
     } catch (err) {
       setSaveError(err.message || 'Failed to save settings.');
     } finally {
@@ -273,6 +272,31 @@ export default function SettingsPage({
                 className="w-full px-3.5 py-2 text-xs rounded-md border border-slate-300 text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500"
               />
             </div>
+
+            {/* Enable Table-Based Ordering Toggle */}
+            <div className="sm:col-span-2 flex items-center justify-between p-4 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="pr-4">
+                <h4 className="text-xs font-bold text-slate-900">Enable Table-Based Ordering</h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  When ON, cashiers select food items first, proceed to restaurant Table Selection, print KOT with the table number, and settle the final bill after service.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enableTableBasedOrdering}
+                onClick={() => setEnableTableBasedOrdering((prev) => !prev)}
+                className={`cursor-pointer relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  enableTableBasedOrdering ? 'bg-orange-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    enableTableBasedOrdering ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -282,10 +306,31 @@ export default function SettingsPage({
         <div className="bg-white rounded-lg border border-slate-200 p-6 space-y-5 shadow-2xs">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-sm font-bold text-slate-900">Business &amp; Checkout Preferences</h2>
-            <p className="text-xs text-slate-500">Configure counter behavior, receipt automation, and sound cues</p>
+            <p className="text-xs text-slate-500">Configure counter behavior, table ordering, receipt automation, and sound cues</p>
           </div>
 
           <div className="space-y-4">
+            <div className="flex items-center justify-between p-3.5 rounded-lg border border-slate-200 bg-slate-50">
+              <div className="pr-4">
+                <h4 className="text-xs font-bold text-slate-900">Enable Table-Based Ordering</h4>
+                <p className="text-[11px] text-slate-500">Require restaurant table selection before confirming KOT and allow billing later from the occupied table</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enableTableBasedOrdering}
+                onClick={() => setEnableTableBasedOrdering((prev) => !prev)}
+                className={`cursor-pointer relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  enableTableBasedOrdering ? 'bg-orange-500' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    enableTableBasedOrdering ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
             <div className="flex items-center justify-between p-3.5 rounded-lg border border-slate-100 bg-slate-50/60">
               <div>
                 <h4 className="text-xs font-bold text-slate-900">Auto-Print Receipts on Payment Completion</h4>

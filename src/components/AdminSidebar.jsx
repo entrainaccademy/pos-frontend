@@ -29,6 +29,15 @@ export default function AdminSidebar({
       ),
     },
     {
+      id: 'tables',
+      label: 'Tables',
+      icon: (
+        <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 10h16M6 10v8m12-8v8M9 14h6" />
+        </svg>
+      ),
+    },
+    {
       id: 'menu',
       label: 'Menu Management',
       icon: (

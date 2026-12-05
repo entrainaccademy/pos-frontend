@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import POSNavRail from './components/POSNavRail';
 import OrdersPage from './components/OrdersPage';
+import RefundsPage from './components/RefundsPage';
+import TableSelectionPage from './components/TableSelectionPage';
 import POSHeader from './components/POSHeader';
 import BillManagerBar from './components/BillManagerBar';
 import ProductCatalog from './components/ProductCatalog';
@@ -24,9 +26,13 @@ import {
   checkBackendHealth,
   fetchProducts,
   fetchRecipes,
+  fetchMasterData,
+  fetchTables,
   createOrder,
+  addItemsToOrder,
   fetchSavedOrders,
   fetchSettings,
+  logoutWithAttendance,
 } from './services/api';
 import './App.css';
 
@@ -44,6 +50,10 @@ export function getInitialViewMode() {
     path.startsWith('/maneger/') ||
     path === '/dashboard' ||
     path.startsWith('/dashboard/') ||
+    path === '/reports' ||
+    path.startsWith('/reports/') ||
+    path === '/ai-insights' ||
+    path.startsWith('/ai-insights/') ||
     path === '/profile' ||
     path.startsWith('/profile/') ||
     path === '/settings' ||
@@ -80,6 +90,8 @@ export function getInitialViewMode() {
   if (path === '/accountant' || path.startsWith('/accountant/')) return 'accountant';
   if (path === '/inventory' || path.startsWith('/inventory/')) return 'inventory';
   if (path === '/orders' || path.startsWith('/orders/')) return 'orders';
+  if (path === '/tables' || path.startsWith('/tables/') || path === '/table-selection') return 'table-select';
+  if (path === '/refund' || path.startsWith('/refund/') || path === '/refunds' || path.startsWith('/refunds/')) return 'refund';
   if (
     path === '/cashier' ||
     path.startsWith('/cashier/') ||
@@ -113,6 +125,10 @@ export function getCanonicalPath(mode) {
       return '/inventory';
     case 'orders':
       return '/orders';
+    case 'table-select':
+      return '/tables';
+    case 'refund':
+      return '/refunds';
     case 'pos':
       return '/cashier';
     default:
@@ -328,7 +344,20 @@ export default function App() {
     showPhone: true,
     showTokenOnReceipt: true,
     showFooterNote: true,
+    enableTableBasedOrdering: false,
   });
+
+  useEffect(() => {
+    const handleSettingsUpdated = (e) => {
+      if (e?.detail) {
+        setSettings((prev) => ({ ...prev, ...e.detail }));
+      } else {
+        loadStoreSettings(activePortalToken);
+      }
+    };
+    window.addEventListener('laban_settings_updated', handleSettingsUpdated);
+    return () => window.removeEventListener('laban_settings_updated', handleSettingsUpdated);
+  }, [activePortalToken]);
 
   const loadStoreSettings = useCallback(async (overrideToken = activePortalToken) => {
     try {
@@ -494,7 +523,7 @@ export default function App() {
         id: 'bill_1',
         title: 'Bill #1',
         serviceType: 'Takeaway',
-        tableNumber: 'T-1',
+        tableNumber: '',
         cartItems: [],
         isHeld: false,
         createdAt: new Date().toISOString(),
@@ -531,6 +560,14 @@ export default function App() {
   // Catalog Products & Recipes
   const [products, setProducts] = useState([]);
   const [recipes, setRecipes] = useState([]);
+  const [masterCategories, setMasterCategories] = useState([]);
+  const [activeTables, setActiveTables] = useState([]);
+  const [pendingTableDraft, setPendingTableDraft] = useState(null);
+  const [addingToOrder, setAddingToOrder] = useState(null);
+  const [kotInitialMode, setKotInitialMode] = useState('kot');
+  const [kotOverrideData, setKotOverrideData] = useState(null);
+  const [allowBillInModal, setAllowBillInModal] = useState(true);
+  const [allowKotInModal, setAllowKotInModal] = useState(true);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [catalogError, setCatalogError] = useState(null);
 
@@ -587,16 +624,40 @@ export default function App() {
 
   const loadBackendRecipes = useCallback(async (overrideToken = activePortalToken) => {
     try {
-      const liveRecipes = await fetchRecipes({ status: 'Active' }, overrideToken);
+      const [liveRecipes, masterData] = await Promise.all([
+        fetchRecipes({ status: 'Active' }, overrideToken),
+        fetchMasterData(overrideToken).catch(() => null),
+      ]);
       setRecipes(Array.isArray(liveRecipes) ? liveRecipes : []);
+      if (masterData && Array.isArray(masterData.categories)) {
+        setMasterCategories(masterData.categories);
+      }
     } catch (err) {
       console.warn('Could not load recipes from backend API:', err);
     }
   }, [activePortalToken]);
 
   const posCatalogItems = useMemo(() => {
+    const categoryNameSet = new Set(
+      (masterCategories || [])
+        .map((c) => String(c.name || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    // Show ONLY valid, active, Available-for-Sale products — never show category entries or hidden/inactive items
+    const saleableProducts = (products || []).filter((p) => {
+      if (!p || !String(p.name || '').trim()) return false;
+      if (p.isAvailable === false || p.status === 'Inactive' || p.isDeleted === true) return false;
+      if (p.itemType === 'category' || p.isCategory === true) return false;
+      const normName = String(p.name || '').trim().toLowerCase();
+      const normCat = String(p.category || '').trim().toLowerCase();
+      if (categoryNameSet.has(normName) && Number(p.price || 0) <= 0) return false;
+      if (normCat && normName === normCat && Number(p.price || 0) <= 0) return false;
+      return true;
+    });
+
     const activeRecipeCards = (recipes || [])
-      .filter((r) => r.status === 'Active')
+      .filter((r) => r.status === 'Active' && r.isAvailable !== false)
       .map((r) => {
         const rid = String(r._id || r.id);
         const hasKnownServings = r.maxServings !== null && r.maxServings !== undefined;
@@ -619,10 +680,11 @@ export default function App() {
           isAvailable: available,
           ingredients: r.ingredients || [],
         };
-      });
+      })
+      .filter((rc) => rc.isAvailable !== false);
 
-    return [...products, ...activeRecipeCards];
-  }, [products, recipes]);
+    return [...saleableProducts, ...activeRecipeCards];
+  }, [products, recipes, masterCategories]);
 
   // 3. Load Saved Orders from Backend
   const loadSavedOrders = useCallback(async (overrideToken = activePortalToken) => {
@@ -636,6 +698,19 @@ export default function App() {
     }
   }, [activePortalToken]);
 
+  const loadActiveTables = useCallback(async (overrideToken = activePortalToken) => {
+    if (!overrideToken) {
+      setActiveTables([]);
+      return;
+    }
+    try {
+      const liveTables = await fetchTables({ activeOnly: true }, overrideToken);
+      setActiveTables(Array.isArray(liveTables) ? liveTables : []);
+    } catch (err) {
+      console.warn('Could not load active restaurant tables:', err);
+    }
+  }, [activePortalToken]);
+
   // Initial & Shop-Switch Data Fetch (Hydrate directly from MongoDB for active shop)
   useEffect(() => {
     const initialize = async () => {
@@ -643,19 +718,40 @@ export default function App() {
       await loadBackendProducts(activePortalToken);
       await loadBackendRecipes(activePortalToken);
       await loadSavedOrders(activePortalToken);
+      await loadActiveTables(activePortalToken);
     };
     initialize();
-  }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, activePortalToken]);
+  }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables, activePortalToken]);
 
   useEffect(() => {
     const handleOrderUpdated = () => {
       loadBackendProducts();
       loadBackendRecipes();
       loadSavedOrders();
+      loadActiveTables();
     };
+    const handleTablesUpdated = () => {
+      loadActiveTables();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadActiveTables();
+      }
+    };
+
     window.addEventListener('laban_order_updated', handleOrderUpdated);
-    return () => window.removeEventListener('laban_order_updated', handleOrderUpdated);
-  }, [loadBackendProducts, loadBackendRecipes, loadSavedOrders]);
+    window.addEventListener('laban_order_created', handleTablesUpdated);
+    window.addEventListener('laban_tables_updated', handleTablesUpdated);
+    window.addEventListener('focus', handleTablesUpdated);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('laban_order_updated', handleOrderUpdated);
+      window.removeEventListener('laban_order_created', handleTablesUpdated);
+      window.removeEventListener('laban_tables_updated', handleTablesUpdated);
+      window.removeEventListener('focus', handleTablesUpdated);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables]);
 
   // Portal Auth Handlers (Super Admin, Shop Admin, Manager, Cashier, Waiter, Kitchen, Accountant, Inventory)
   const handleAdminLoginSuccess = (token, user, role) => {
@@ -727,7 +823,15 @@ export default function App() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    const logoutToken = cashierToken || activePortalToken;
+    if (logoutToken) {
+      await logoutWithAttendance(logoutToken);
+      try {
+        window.dispatchEvent(new CustomEvent('laban_attendance_updated'));
+      } catch {}
+    }
+
     setSuperAdminToken(null);
     setSuperAdminUser(null);
     setAdminToken(null);
@@ -764,6 +868,7 @@ export default function App() {
 
     setProducts([]);
     setRecipes([]);
+    setActiveTables([]);
     setOrderHistory([]);
 
     navigateTo('login');
@@ -785,7 +890,13 @@ export default function App() {
     navigateTo('login');
   };
 
-  const handleCashierLogout = () => {
+  const handleCashierLogout = async () => {
+    if (cashierToken) {
+      await logoutWithAttendance(cashierToken);
+      try {
+        window.dispatchEvent(new CustomEvent('laban_attendance_updated'));
+      } catch {}
+    }
     setCashierToken(null);
     setCashierUser(null);
     localStorage.removeItem('laban_cashier_token');
@@ -816,6 +927,14 @@ export default function App() {
     }
     if (view === 'orders') {
       navigateTo('orders');
+      return;
+    }
+    if (view === 'refund') {
+      navigateTo('refund');
+      return;
+    }
+    if (view === 'table-select') {
+      navigateTo('table-select');
       return;
     }
     if (view === 'menu') {
@@ -932,11 +1051,15 @@ export default function App() {
   const handleNewBill = () => {
     const newId = `bill_${Date.now()}`;
     const seq = openBills.length + 1;
+    const defaultTableName =
+      activeTables.find((t) => t.status === 'Available')?.name ||
+      activeTables[0]?.name ||
+      '';
     const newBill = {
       id: newId,
       title: `Bill #${seq}`,
       serviceType: 'Takeaway',
-      tableNumber: 'T-1',
+      tableNumber: defaultTableName,
       cartItems: [],
       isHeld: false,
       createdAt: new Date().toISOString(),
@@ -1026,17 +1149,41 @@ export default function App() {
 
   // Cart operations on Active Bill
   const handleAddToCart = (product) => {
+    // Do not allow adding parent Variants item directly without picking a variant
+    if (
+      product.itemType === 'variants' &&
+      Array.isArray(product.variants) &&
+      product.variants.length > 0 &&
+      !product.variantName
+    ) {
+      return;
+    }
+
+    const lineKey = product.id || product._id;
+    const trackItemStock = product.trackStock !== false && !product.isRecipe;
+    const availableStock = product.stockQuantity !== undefined ? Number(product.stockQuantity) : Infinity;
+
+    const currentCartItem = (activeBill?.cartItems || []).find((it) => (it.id || it._id) === lineKey);
+    const nextQty = (currentCartItem?.quantity || 0) + 1;
+    if (trackItemStock && nextQty > availableStock) {
+      setOrderError(
+        `Only ${availableStock} unit(s) available in stock for "${product.name}".`
+      );
+      return;
+    }
+
+    setOrderError(null);
     updateActiveBill((bill) => {
-      const existing = (bill.cartItems || []).find((item) => item.id === product.id);
+      const existing = (bill.cartItems || []).find((item) => (item.id || item._id) === lineKey);
       let updatedCart;
       if (existing) {
         updatedCart = bill.cartItems.map((item) =>
-          item.id === product.id
+          (item.id || item._id) === lineKey
             ? { ...item, quantity: item.quantity + 1, total: item.price * (item.quantity + 1) }
             : item
         );
       } else {
-        updatedCart = [...(bill.cartItems || []), { ...product, quantity: 1, total: product.price }];
+        updatedCart = [...(bill.cartItems || []), { ...product, id: lineKey, quantity: 1, total: product.price }];
       }
       return { ...bill, cartItems: updatedCart };
     });
@@ -1047,10 +1194,24 @@ export default function App() {
       handleRemoveItem(id);
       return;
     }
+    const targetItem = (activeBill?.cartItems || []).find((it) => (it.id || it._id) === id);
+    if (
+      targetItem &&
+      targetItem.trackStock !== false &&
+      !targetItem.isRecipe &&
+      targetItem.stockQuantity !== undefined &&
+      newQty > Number(targetItem.stockQuantity)
+    ) {
+      setOrderError(
+        `Only ${targetItem.stockQuantity} unit(s) available in stock for "${targetItem.name}".`
+      );
+      return;
+    }
+    setOrderError(null);
     updateActiveBill((bill) => ({
       ...bill,
       cartItems: bill.cartItems.map((item) =>
-        item.id === id
+        (item.id || item._id) === id
           ? { ...item, quantity: newQty, total: item.price * newQty }
           : item
       ),
@@ -1151,33 +1312,57 @@ export default function App() {
         localStorage.setItem('laban_pos_orders', JSON.stringify(nextList));
       } catch {}
 
-      // - Deduct stock immediately from frontend products catalog state
+      // - Deduct stock immediately from frontend products catalog state (including per-variant stock)
       const itemsSold = orderPayload.cartItems || orderPayload.items || [];
       if (Array.isArray(itemsSold) && itemsSold.length > 0) {
         setProducts((prev) =>
           prev.map((prod) => {
-            const soldItem = itemsSold.find(
-              (it) => it.name && it.name.trim().toLowerCase() === prod.name.trim().toLowerCase()
+            const prodIdStr = String(prod._id || prod.id);
+            const soldLines = itemsSold.filter(
+              (it) =>
+                (it.product && String(it.product) === prodIdStr) ||
+                (!it.variantName && it.name && it.name.trim().toLowerCase() === prod.name.trim().toLowerCase())
             );
-            if (soldItem) {
-              const qty = Number(soldItem.quantity) || 1;
-              const currentStock = Number(prod.stockQuantity ?? prod.stock ?? 50);
-              const nextStock = Math.max(0, currentStock - qty);
+            if (soldLines.length === 0) return prod;
+
+            if (prod.itemType === 'variants' && Array.isArray(prod.variants) && prod.variants.length > 0) {
+              const nextVariants = prod.variants.map((v) => {
+                const matchLine = soldLines.find(
+                  (sl) =>
+                    (sl.variantId && v._id && String(v._id) === String(sl.variantId)) ||
+                    (sl.variantName && String(v.name || '').trim().toLowerCase() === String(sl.variantName).trim().toLowerCase())
+                );
+                if (!matchLine) return v;
+                const soldQty = Number(matchLine.quantity) || 1;
+                const nextVarStock = Math.max(0, Number(v.stockQuantity ?? 0) - soldQty);
+                return { ...v, stockQuantity: nextVarStock };
+              });
+              const totalVarStock = nextVariants.reduce((sum, v) => sum + Number(v.stockQuantity ?? 0), 0);
               return {
                 ...prod,
-                stockQuantity: nextStock,
-                stock: nextStock,
-                isAvailable: nextStock > 0 ? (prod.isAvailable !== false) : false,
+                variants: nextVariants,
+                stockQuantity: totalVarStock,
+                stock: totalVarStock,
               };
             }
-            return prod;
+
+            const totalQty = soldLines.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+            const currentStock = Number(prod.stockQuantity ?? prod.stock ?? 50);
+            const nextStock = Math.max(0, currentStock - totalQty);
+            return {
+              ...prod,
+              stockQuantity: nextStock,
+              stock: nextStock,
+              isAvailable: nextStock > 0 ? (prod.isAvailable !== false) : false,
+            };
           })
         );
       }
 
-      // Re-fetch backend products & recipes in background to stay 100% in sync with database
+      // Re-fetch backend products, recipes & tables in background to stay 100% in sync with database
       loadBackendProducts();
       loadBackendRecipes();
+      loadActiveTables();
 
       // Broadcast order created event across browser tabs and components for real-time synchronization
       try {
@@ -1185,10 +1370,21 @@ export default function App() {
         window.dispatchEvent(new CustomEvent('laban_order_created', { detail: savedOrder }));
       } catch {}
 
-      // - Show order number on KOT modal and trigger browser print dialog
+      // Separate printing workflows:
+      // - Takeaway: Auto-print KOT + Customer Bill together ('both')
+      // - Dine In: Auto-print KOT ONLY ('kot'), never customer bill during initial creation
+      const isSavedDineIn = savedOrder.serviceType === 'Dine in';
+      setKotOverrideData(null);
+      setKotInitialMode(isSavedDineIn ? 'kot' : 'both');
+      setAllowBillInModal(!isSavedDineIn);
+      setAllowKotInModal(true);
       setActiveKOTOrder(savedOrder);
       setIsReprintMode(false);
       setAutoPrintTrigger(true);
+      setPendingTableDraft(null);
+      if (viewMode === 'table-select') {
+        navigateTo('pos');
+      }
 
       // - If multiple bills open, close the paid bill; otherwise reset active bill
       if (openBills.length > 1) {
@@ -1210,8 +1406,59 @@ export default function App() {
     }
   };
 
+  // 4b. Append additional items to an occupied Dine In order & print KOT for new items only
+  const handleAddItemsToExistingOrder = async (draftPayload) => {
+    if (!addingToOrder?.order) return;
+    setIsSubmittingOrder(true);
+    setOrderError(null);
+    try {
+      const token = cashierToken || adminToken || managerToken || superAdminToken;
+      const targetId = addingToOrder.order._id || addingToOrder.order.orderNumber;
+      const { order: updatedOrder, newKot } = await addItemsToOrder(
+        targetId,
+        {
+          items: draftPayload.items,
+          kitchenNotes: draftPayload.kitchenNotes || '',
+        },
+        token
+      );
+
+      setOrderHistory((prev) => [
+        updatedOrder,
+        ...prev.filter((o) => (o._id || o.orderNumber) !== (updatedOrder._id || updatedOrder.orderNumber)),
+      ]);
+      loadBackendProducts();
+      loadBackendRecipes();
+      loadActiveTables();
+
+      try {
+        window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: updatedOrder }));
+      } catch {}
+
+      setKotOverrideData(newKot);
+      setKotInitialMode('kot');
+      setAllowBillInModal(false);
+      setAllowKotInModal(true);
+      setActiveKOTOrder(updatedOrder);
+      setIsReprintMode(false);
+      setAutoPrintTrigger(true);
+
+      setAddingToOrder(null);
+      updateActiveBill((b) => ({ ...b, cartItems: [], isHeld: false }));
+      setMobileTab('catalog');
+    } catch (err) {
+      setOrderError(err.message || 'Could not add items to table order.');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
+
   // 5. Reprint KOT Action
   const handleSelectOrderToReprint = (order) => {
+    setKotOverrideData(null);
+    setKotInitialMode(order?.paymentStatus === 'PENDING' ? 'kot' : 'receipt');
+    setAllowBillInModal(order?.paymentStatus !== 'PENDING' || order?.orderStatus === 'BILLED');
+    setAllowKotInModal(true);
     setActiveKOTOrder(order);
     setIsReprintMode(true);
     setAutoPrintTrigger(false);
@@ -1237,9 +1484,21 @@ export default function App() {
   // Render Dedicated Orders & Receipts Page View (/orders)
   if (viewMode === 'orders') {
     return (
-      <div className="flex min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-        {/* Desktop Slim Left Navigation Rail */}
-        <div className="hidden lg:block shrink-0">
+      <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+        {/* Orders Page Main Content */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <OrdersPage
+            onSwitchToPOS={() => navigateTo('pos')}
+            onOpenTables={() => {
+              setPendingTableDraft(null);
+              navigateTo('table-select');
+            }}
+            onSelectOrderToReprint={handleSelectOrderToReprint}
+          />
+        </div>
+
+        {/* Bottom Navigation Bar */}
+        <div className="w-full shrink-0 sticky bottom-0 z-30">
           <POSNavRail
             activeView={showMenuManagementModal ? 'menu' : 'orders'}
             onNavigate={handleNavigateRail}
@@ -1262,14 +1521,6 @@ export default function App() {
           />
         </div>
 
-        {/* Orders Page Main Content */}
-        <div className="flex-1 flex flex-col min-w-0">
-          <OrdersPage
-            onSwitchToPOS={() => navigateTo('pos')}
-            onSelectOrderToReprint={handleSelectOrderToReprint}
-          />
-        </div>
-
         {/* Printable KOT Modal for orders viewed in Orders & Receipts */}
         {activeKOTOrder && (
           <KOTModal
@@ -1277,6 +1528,9 @@ export default function App() {
             settings={settings}
             isReprint={isReprintMode}
             autoPrint={autoPrintTrigger}
+            initialMode={kotInitialMode}
+            allowBillPrint={allowBillInModal}
+            allowKotPrint={allowKotInModal}
             onClose={() => {
               setActiveKOTOrder(null);
               setAutoPrintTrigger(false);
@@ -1314,6 +1568,194 @@ export default function App() {
           token={activeMenuToken}
           onProductCreated={handleProductCreatedFromPOS}
         />
+      </div>
+    );
+  }
+
+  // Render Dedicated Refunds & Cancellations View (/refunds)
+  if (viewMode === 'refund') {
+    return (
+      <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+        {/* Refunds Page Main Content */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <RefundsPage
+            token={adminToken || managerToken || cashierToken || superAdminToken || null}
+            onSwitchToPOS={() => navigateTo('pos')}
+            onSelectOrderToReprint={handleSelectOrderToReprint}
+            onRefundCompleted={() => {
+              loadBackendProducts();
+              loadBackendRecipes();
+              loadBackendOrders();
+            }}
+          />
+        </div>
+
+        {/* Bottom Navigation Bar */}
+        <div className="w-full shrink-0 sticky bottom-0 z-30">
+          <POSNavRail
+            activeView="refund"
+            onNavigate={handleNavigateRail}
+            onOpenHistory={() => navigateTo('orders')}
+            onOpenMenuManagement={handleOpenMenuManagement}
+            currentUser={activeUser}
+            isSuperAdminLoggedIn={!!superAdminToken}
+            superAdminUser={superAdminUser}
+            isAdminLoggedIn={!!adminToken}
+            adminUser={adminUser}
+            isManagerLoggedIn={!!managerToken}
+            managerUser={managerUser}
+            isCashierLoggedIn={!!cashierToken}
+            cashierUser={cashierUser}
+            onLogout={handleLogout}
+            onSuperAdminLogout={handleSuperAdminLogout}
+            onAdminLogout={handleAdminLogout}
+            onManagerLogout={handleManagerLogout}
+            onCashierLogout={handleCashierLogout}
+          />
+        </div>
+
+        {/* Printable KOT Modal for orders viewed in Refunds */}
+        {activeKOTOrder && (
+          <KOTModal
+            order={activeKOTOrder}
+            settings={settings}
+            isReprint={isReprintMode}
+            autoPrint={autoPrintTrigger}
+            initialMode={kotInitialMode}
+            onClose={() => {
+              setActiveKOTOrder(null);
+              setAutoPrintTrigger(false);
+            }}
+            onNewOrder={() => {
+              setActiveKOTOrder(null);
+              setAutoPrintTrigger(false);
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // Render Table Selection & Settlement View (/tables when Enable Table-Based Ordering is ON)
+  if (viewMode === 'table-select') {
+    return (
+      <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+        <div className="flex-1 flex flex-col min-w-0 lg:min-h-0">
+          <TableSelectionPage
+            token={activePortalToken}
+            settings={settings}
+            pendingDraft={pendingTableDraft}
+            isSubmittingOrder={isSubmittingOrder}
+            orderError={orderError}
+            onBackToPOS={() => {
+              setOrderError(null);
+              navigateTo('pos');
+            }}
+            onConfirmTableOrder={(tableOrderPayload) => handleConfirmOrder(tableOrderPayload)}
+            onAddMoreItemsToTable={(table, order) => {
+              setOrderError(null);
+              setPendingTableDraft(null);
+              setAddingToOrder({ table, order });
+              updateActiveBill((b) => ({
+                ...b,
+                serviceType: 'Dine in',
+                tableNumber: table.name,
+                cartItems: [],
+              }));
+              navigateTo('pos');
+            }}
+            onPrintTableKOT={(order, kotOverride = null) => {
+              setKotOverrideData(kotOverride);
+              setKotInitialMode('kot');
+              setAllowBillInModal(false);
+              setAllowKotInModal(true);
+              setActiveKOTOrder(order);
+              setIsReprintMode(true);
+              setAutoPrintTrigger(false);
+            }}
+            onTableBillGenerated={(billedOrder) => {
+              setOrderHistory((prev) => [
+                billedOrder,
+                ...prev.filter((o) => (o._id || o.orderNumber) !== (billedOrder._id || billedOrder.orderNumber)),
+              ]);
+              loadActiveTables();
+              try {
+                window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: billedOrder }));
+              } catch {}
+              setKotOverrideData(null);
+              setKotInitialMode('receipt');
+              setAllowBillInModal(true);
+              setAllowKotInModal(false);
+              setActiveKOTOrder(billedOrder);
+              setIsReprintMode(false);
+              setAutoPrintTrigger(true);
+            }}
+            onTableOrderSettled={(settledOrder) => {
+              setOrderHistory((prev) => [
+                settledOrder,
+                ...prev.filter((o) => (o._id || o.orderNumber) !== (settledOrder._id || settledOrder.orderNumber)),
+              ]);
+              loadActiveTables();
+              try {
+                window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: settledOrder }));
+              } catch {}
+              setKotOverrideData(null);
+              setKotInitialMode('receipt');
+              setAllowBillInModal(true);
+              setAllowKotInModal(false);
+              setActiveKOTOrder(settledOrder);
+              setIsReprintMode(false);
+              setAutoPrintTrigger(true);
+              navigateTo('pos');
+            }}
+          />
+        </div>
+
+        <div className="w-full shrink-0 sticky bottom-0 z-30">
+          <POSNavRail
+            activeView="table-select"
+            onNavigate={handleNavigateRail}
+            onOpenHistory={() => navigateTo('orders')}
+            onOpenMenuManagement={handleOpenMenuManagement}
+            currentUser={activeUser}
+            isSuperAdminLoggedIn={!!superAdminToken}
+            superAdminUser={superAdminUser}
+            isAdminLoggedIn={!!adminToken}
+            adminUser={adminUser}
+            isManagerLoggedIn={!!managerToken}
+            managerUser={managerUser}
+            isCashierLoggedIn={!!cashierToken}
+            cashierUser={cashierUser}
+            onLogout={handleLogout}
+            onSuperAdminLogout={handleSuperAdminLogout}
+            onAdminLogout={handleAdminLogout}
+            onManagerLogout={handleManagerLogout}
+            onCashierLogout={handleCashierLogout}
+          />
+        </div>
+
+        {activeKOTOrder && (
+          <KOTModal
+            order={activeKOTOrder}
+            kotOverride={kotOverrideData}
+            settings={settings}
+            isReprint={isReprintMode}
+            autoPrint={autoPrintTrigger}
+            initialMode={kotInitialMode}
+            allowBillPrint={allowBillInModal}
+            allowKotPrint={allowKotInModal}
+            onClose={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+            }}
+            onNewOrder={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -1368,6 +1810,7 @@ export default function App() {
           }}
           onSwitchToPOS={() => navigateTo('pos')}
           onLogout={handleLogout}
+          onSettingsSaved={(newSettings) => setSettings((prev) => ({ ...prev, ...newSettings }))}
           onReprintOrder={(order) => {
             setActiveKOTOrder(order);
             setIsReprintMode(true);
@@ -1716,193 +2159,28 @@ export default function App() {
     return null;
   }
 
-  const cashierDisplayName =
-    activeUser?.name || cashierUser?.name || adminUser?.name || managerUser?.name || 'Cashier';
-  const cashierInitials =
-    cashierDisplayName
-      .split(' ')
-      .filter(Boolean)
-      .map((n) => n[0])
-      .slice(0, 2)
-      .join('')
-      .toUpperCase() || 'CA';
-
   return (
-    <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-      {/* Unified Top Navbar matching Manager & Admin (Text-only NexPOS Wordmark + Pill Navigation) */}
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-slate-200/80 bg-white px-4 sm:px-6 py-2.5 shadow-2xs">
-        {/* Left: Text-Only NexPOS Wordmark Logo */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => handleNavigateRail('pos')}
-            className="flex items-center cursor-pointer focus:outline-none"
-            title="NexPOS Cashier Counter"
-          >
-            <span className="text-xl font-black tracking-tight leading-none select-none">
-              <span className="text-slate-900">Nex</span>
-              <span className="text-orange-500">POS</span>
-            </span>
-          </button>
-        </div>
-
-        {/* Center: Segmented Pill Navigation */}
-        <nav className="hidden md:flex items-center gap-1 p-1 rounded-full border bg-slate-100/90 border-slate-200/70">
-          <button
-            type="button"
-            onClick={() => handleNavigateRail('pos')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
-              !showMenuManagementModal
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <span>POS Register</span>
-            {!showMenuManagementModal && (
-              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenHistoryModal}
-            className="px-4 py-1.5 rounded-full text-xs font-semibold text-slate-600 hover:text-slate-900 transition-all cursor-pointer"
-          >
-            <span>Orders &amp; Receipts</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenMenuManagement}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
-              showMenuManagementModal
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <span>Menu Management</span>
-            {showMenuManagementModal && (
-              <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
-            )}
-          </button>
-        </nav>
-
-        {/* Right: Quick Orders, Portal Switcher, Avatar, Sign Out */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenHistoryModal}
-            className="lg:hidden h-8 px-2.5 rounded-full bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold border border-slate-200 cursor-pointer transition-colors"
-            title="Recent Orders"
-          >
-            Orders ({orderHistory.length})
-          </button>
-
-          {managerToken && (
+    <>
+    <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_410px] lg:grid-rows-[minmax(0,1fr)_auto] bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+      {/* Left Column Top: NexPOS Logo + Bill Tabs + Product Catalog */}
+      <div className={`flex-1 flex flex-col min-w-0 lg:min-h-0 p-2.5 sm:p-3 gap-2.5 lg:col-start-1 lg:row-start-1 ${mobileTab === 'catalog' ? 'flex' : 'hidden lg:flex'}`}>
+        {/* Top-left NexPOS Logo on Line 1, Bill Manager Bar on Line 2 */}
+        <div className="flex flex-col gap-2 shrink-0">
+          <div className="flex items-center">
             <button
               type="button"
-              onClick={() => navigateTo('manager')}
-              className="h-8 px-3 rounded-full bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold border border-slate-200 cursor-pointer transition-colors"
-              title="Manager Portal (/manager)"
+              onClick={() => handleNavigateRail('pos')}
+              className="inline-flex items-center px-0.5 cursor-pointer focus:outline-none"
+              title="NexPOS Cashier Counter"
             >
-              Manager
-            </button>
-          )}
-          {adminToken && (
-            <button
-              type="button"
-              onClick={() => navigateTo('admin')}
-              className="h-8 px-3 rounded-full bg-white text-orange-600 hover:bg-orange-50 text-xs font-semibold border border-orange-200 cursor-pointer transition-colors"
-              title="Admin Portal (/admin)"
-            >
-              Admin
-            </button>
-          )}
-
-          <div
-            className="h-8 w-8 rounded-full bg-linear-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-2xs"
-            title={`${cashierDisplayName} (${activeUser?.role || 'Cashier'})`}
-          >
-            {cashierInitials}
-          </div>
-
-          <button
-            type="button"
-            onClick={cashierToken ? handleCashierLogout : handleLogout}
-            className="h-8 px-3 rounded-full bg-white text-rose-600 hover:bg-rose-50 text-xs font-semibold border border-rose-200 cursor-pointer transition-colors"
-            title="Sign Out"
-          >
-            Sign Out
-          </button>
-        </div>
-      </header>
-
-      <div className="flex flex-1 min-w-0">
-        {/* Desktop Slim Left Navigation Rail */}
-        <div className="hidden lg:block shrink-0">
-          <POSNavRail
-            activeView={showMenuManagementModal ? 'menu' : 'pos'}
-            onNavigate={handleNavigateRail}
-            onOpenHistory={handleOpenHistoryModal}
-            onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={activeUser}
-            isSuperAdminLoggedIn={!!superAdminToken}
-            superAdminUser={superAdminUser}
-            isAdminLoggedIn={!!adminToken}
-            adminUser={adminUser}
-            isManagerLoggedIn={!!managerToken}
-            managerUser={managerUser}
-            isCashierLoggedIn={!!cashierToken}
-            cashierUser={cashierUser}
-            onLogout={handleLogout}
-            onSuperAdminLogout={handleSuperAdminLogout}
-            onAdminLogout={handleAdminLogout}
-            onManagerLogout={handleManagerLogout}
-            onCashierLogout={handleCashierLogout}
-          />
-        </div>
-
-        {/* Main Cashier Workspace (Center Catalog + Right Current Order) */}
-        <div className="flex-1 flex flex-col min-w-0">
-
-        {/* Mobile / Tablet Segmented Tab Switcher (< lg screens) */}
-        <div className="px-3 pt-3 lg:hidden">
-          <div className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5">
-            <button
-              type="button"
-              onClick={() => setMobileTab('catalog')}
-              className={`flex-1 rounded py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                mobileTab === 'catalog'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Menu Catalog
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileTab('order')}
-              className={`flex-1 flex items-center justify-center gap-1.5 rounded py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                mobileTab === 'order'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span>Current Order</span>
-              {activeItemCount > 0 && (
-                <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                  {activeItemCount}
-                </span>
-              )}
+              <span className="text-2xl font-black tracking-tight leading-none select-none">
+                <span className="text-slate-900">Nex</span>
+                <span className="text-orange-500">POS</span>
+              </span>
             </button>
           </div>
-        </div>
 
-        {/* 3-Column Content Body */}
-        <main className="flex-1 flex flex-col lg:flex-row p-3 sm:p-5 gap-5 pb-24 lg:pb-5">
-          {/* Centre Column: Bill Tabs + Product Catalog */}
-          <div className={`flex-1 min-w-0 space-y-4 ${mobileTab === 'catalog' ? 'block' : 'hidden lg:block'}`}>
-            {/* Compact Bill Manager Bar */}
+          <div className="w-full min-w-0">
             <BillManagerBar
               openBills={openBills}
               activeBillId={activeBillId}
@@ -1912,55 +2190,106 @@ export default function App() {
               onCloseBill={handleCloseBill}
               onOpenMergeModal={() => setShowMergeModal(true)}
             />
-
-            {/* Product Catalog */}
-            <ProductCatalog
-              products={posCatalogItems}
-              cartItems={activeCartItems}
-              onAddToCart={handleAddToCart}
-              onOpenEditProduct={handleOpenEditProductFromPOS}
-              onOpenMenuManagement={handleOpenMenuManagement}
-              isLoading={isLoadingProducts}
-              loadError={catalogError}
-              onRetryLoad={() => {
-                loadBackendProducts();
-                loadBackendRecipes();
-              }}
-              cashierName={adminUser?.name || 'Cashier'}
-            />
           </div>
+        </div>
 
-          {/* Right Column: Sticky Current Order */}
-          <div className={`w-full lg:w-[380px] xl:w-[420px] shrink-0 ${mobileTab === 'order' ? 'block' : 'hidden lg:block'}`}>
-            <OrderSummary
-              cartItems={activeCartItems}
-              onUpdateQuantity={handleUpdateQuantity}
-              onRemoveItem={handleRemoveItem}
-              onOpenEditItem={(item) => setBillItemToUpdate(item)}
-              onClearCart={handleClearCart}
-              serviceType={activeBill?.serviceType || 'Takeaway'}
-              setServiceType={(type) => updateActiveBill((b) => ({ ...b, serviceType: type }))}
-              tableNumber={activeBill?.tableNumber || 'T-1'}
-              setTableNumber={(tbl) => updateActiveBill((b) => ({ ...b, tableNumber: tbl }))}
-              onConfirmOrder={handleConfirmOrder}
-              isSubmittingOrder={isSubmittingOrder}
-              orderError={orderError}
-              onClearError={() => setOrderError(null)}
-              onBackToMenu={() => setMobileTab('catalog')}
-              settings={settings}
-            />
+        {/* Mobile / Tablet Segmented Tab Switcher (< lg screens) */}
+        <div className="lg:hidden shrink-0">
+          <div className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setMobileTab('catalog')}
+              className={`flex-1 h-10 rounded text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                mobileTab === 'catalog'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 active:bg-slate-200'
+              }`}
+            >
+              Menu Catalog
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('order')}
+              className={`flex-1 h-10 flex items-center justify-center gap-1.5 rounded text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                mobileTab === 'order'
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900 active:bg-slate-200'
+              }`}
+            >
+              <span>Current Order</span>
+              {activeItemCount > 0 && (
+                <span className="rounded bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {activeItemCount}
+                </span>
+              )}
+            </button>
           </div>
-        </main>
+        </div>
+
+        {/* Product Catalog (Scrollable in desktop full-height workspace) */}
+        <div className="flex-1 lg:overflow-y-auto lg:min-h-0 pr-0.5">
+          <ProductCatalog
+            products={posCatalogItems}
+            cartItems={activeCartItems}
+            onAddToCart={handleAddToCart}
+            onOpenEditProduct={handleOpenEditProductFromPOS}
+            onOpenMenuManagement={handleOpenMenuManagement}
+            isLoading={isLoadingProducts}
+            loadError={catalogError}
+            onRetryLoad={() => {
+              loadBackendProducts();
+              loadBackendRecipes();
+            }}
+            cashierName={adminUser?.name || 'Cashier'}
+          />
+        </div>
       </div>
+
+      {/* Right Column: Full-height Current Order (edge-to-edge top-to-bottom on desktop) */}
+      <div className={`w-full lg:w-auto lg:h-full lg:min-h-0 p-2.5 sm:p-3 lg:p-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 ${mobileTab === 'order' ? 'flex-1 flex flex-col' : 'hidden lg:block'}`}>
+        <OrderSummary
+          cartItems={activeCartItems}
+          onUpdateQuantity={handleUpdateQuantity}
+          onRemoveItem={handleRemoveItem}
+          onOpenEditItem={(item) => setBillItemToUpdate(item)}
+          onClearCart={handleClearCart}
+          serviceType={activeBill?.serviceType || 'Takeaway'}
+          setServiceType={(type) => updateActiveBill((b) => ({ ...b, serviceType: type }))}
+          tableNumber={activeBill?.tableNumber || ''}
+          setTableNumber={(tbl) => updateActiveBill((b) => ({ ...b, tableNumber: tbl }))}
+          tables={activeTables}
+          addingToOrder={addingToOrder}
+          onCancelAddItems={() => {
+            setAddingToOrder(null);
+            updateActiveBill((b) => ({ ...b, cartItems: [] }));
+          }}
+          onAddItemsToExistingOrder={handleAddItemsToExistingOrder}
+          onConfirmOrder={handleConfirmOrder}
+          isSubmittingOrder={isSubmittingOrder}
+          orderError={orderError}
+          onClearError={() => setOrderError(null)}
+          onBackToMenu={() => setMobileTab('catalog')}
+          onProceedToTableSelect={(draft) => {
+            setOrderError(null);
+            setPendingTableDraft(draft);
+            navigateTo('table-select');
+          }}
+          onOpenTables={() => {
+            setOrderError(null);
+            setPendingTableDraft(null);
+            navigateTo('table-select');
+          }}
+          settings={settings}
+        />
       </div>
 
       {/* Floating Bottom Cart Bar on Mobile (when in catalog tab with items in cart) */}
       {mobileTab === 'catalog' && activeItemCount > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white p-3 shadow-lg lg:hidden">
+        <div className="sticky bottom-[60px] z-20 border-t border-slate-200 bg-white p-2 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileTab('order')}
-            className="flex w-full cursor-pointer items-center justify-between rounded-2xl bg-orange-500 px-4 py-3 text-white shadow-md active:scale-98"
+            className="flex w-full h-12 cursor-pointer items-center justify-between rounded-md bg-orange-500 px-4 text-white active:bg-orange-600"
           >
             <div className="flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-600 text-xs font-black">
@@ -1976,19 +2305,50 @@ export default function App() {
         </div>
       )}
 
+      {/* Bottom Horizontal POS Navigation Bar (under catalog column on desktop, full width on mobile) */}
+      <div className="w-full shrink-0 sticky bottom-0 z-30 lg:static lg:col-start-1 lg:row-start-2">
+        <POSNavRail
+          activeView={showMenuManagementModal ? 'menu' : 'pos'}
+          onNavigate={handleNavigateRail}
+          onOpenHistory={handleOpenHistoryModal}
+          onOpenMenuManagement={handleOpenMenuManagement}
+          currentUser={activeUser}
+          isSuperAdminLoggedIn={!!superAdminToken}
+          superAdminUser={superAdminUser}
+          isAdminLoggedIn={!!adminToken}
+          adminUser={adminUser}
+          isManagerLoggedIn={!!managerToken}
+          managerUser={managerUser}
+          isCashierLoggedIn={!!cashierToken}
+          cashierUser={cashierUser}
+          onLogout={handleLogout}
+          onSuperAdminLogout={handleSuperAdminLogout}
+          onAdminLogout={handleAdminLogout}
+          onManagerLogout={handleManagerLogout}
+          onCashierLogout={handleCashierLogout}
+        />
+      </div>
+    </div>
+
       {/* Printable KOT Modal */}
       {activeKOTOrder && (
         <KOTModal
           order={activeKOTOrder}
+          kotOverride={kotOverrideData}
           settings={settings}
           isReprint={isReprintMode}
           autoPrint={autoPrintTrigger}
+          initialMode={kotInitialMode}
+          allowBillPrint={allowBillInModal}
+          allowKotPrint={allowKotInModal}
           onClose={() => {
             setActiveKOTOrder(null);
+            setKotOverrideData(null);
             setAutoPrintTrigger(false);
           }}
           onNewOrder={() => {
             setActiveKOTOrder(null);
+            setKotOverrideData(null);
             setAutoPrintTrigger(false);
             setOrderError(null);
           }}
@@ -2047,8 +2407,9 @@ export default function App() {
         onClose={() => setShowMergeModal(false)}
         openBills={openBills}
         activeBillId={activeBillId}
+        tables={activeTables}
         onConfirmMerge={handleMergeBills}
       />
-    </div>
+    </>
   );
 }

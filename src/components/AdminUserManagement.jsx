@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   fetchUsers,
+  fetchRoles,
   createUser,
   updateUser,
   toggleUserStatus,
@@ -8,22 +9,65 @@ import {
 } from '../services/api';
 
 const ROLE_BADGES = {
-  admin: { label: 'Super Admin', bg: 'bg-purple-50 text-purple-700 border-purple-200' },
+  superadmin: { label: 'Super Admin', bg: 'bg-purple-50 text-purple-700 border-purple-200' },
+  admin: { label: 'Admin', bg: 'bg-purple-50 text-purple-700 border-purple-200' },
+  shopadmin: { label: 'Shop Admin', bg: 'bg-purple-50 text-purple-700 border-purple-200' },
   manager: { label: 'Store Manager', bg: 'bg-orange-50 text-orange-700 border-orange-200' },
   cashier: { label: 'Cashier', bg: 'bg-blue-50 text-blue-700 border-blue-200' },
+  waiter: { label: 'Waiter', bg: 'bg-teal-50 text-teal-700 border-teal-200' },
+  kitchen: { label: 'Kitchen Staff', bg: 'bg-amber-50 text-amber-700 border-amber-200' },
+  accountant: { label: 'Accountant', bg: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  inventory: { label: 'Inventory Keeper', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   staff: { label: 'Staff', bg: 'bg-slate-50 text-slate-700 border-slate-200' },
 };
 
-export default function AdminUserManagement({ token, currentAdminUser }) {
+const formatPermissionLabel = (perm) =>
+  String(perm || '')
+    .split(':')
+    .map((part) => part.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))
+    .join(' · ');
+
+export default function AdminUserManagement({ token, currentAdminUser, subTab = 'users', onChangeSubTab }) {
+  const [activeView, setActiveView] = useState(subTab === 'roles' ? 'roles' : 'users');
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
 
+  // Roles & Permissions state
+  const [roles, setRoles] = useState([]);
+  const [rolesLoading, setRolesLoading] = useState(false);
+  const [rolesError, setRolesError] = useState(null);
+  const [serverCanManageRoles, setServerCanManageRoles] = useState(false);
+  const [expandedRoleId, setExpandedRoleId] = useState(null);
+
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const searchMountedRef = useRef(false);
+
+  // Caller capability flags
+  const normalizedCurrentRole = (currentAdminUser?.role || '').toLowerCase();
+  const currentPerms = Array.isArray(currentAdminUser?.effectivePermissions)
+    ? currentAdminUser.effectivePermissions
+    : Array.isArray(currentAdminUser?.permissions)
+      ? currentAdminUser.permissions
+      : [];
+  const isFullAdmin = ['admin', 'superadmin', 'shopadmin'].includes(normalizedCurrentRole);
+  const canManageUsers = isFullAdmin || normalizedCurrentRole === 'manager' || currentPerms.includes('users:manage');
+  const canManageRoles = serverCanManageRoles || isFullAdmin || currentPerms.includes('roles:assign');
+
+  useEffect(() => {
+    setActiveView(subTab === 'roles' ? 'roles' : 'users');
+  }, [subTab]);
+
+  const handleSwitchView = (nextView) => {
+    setActiveView(nextView);
+    if (onChangeSubTab) {
+      onChangeSubTab(nextView);
+    }
+  };
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -67,9 +111,40 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
     }
   };
 
+  const loadRolesList = async () => {
+    setRolesLoading(true);
+    setRolesError(null);
+    try {
+      const result = await fetchRoles(token);
+      setRoles(result.roles || []);
+      setServerCanManageRoles(!!result.canManageRoles);
+    } catch (err) {
+      setRolesError(err.message || 'Failed to load roles and permissions.');
+    } finally {
+      setRolesLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadUsersList();
   }, [token, selectedRole, selectedStatus]);
+
+  useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      loadUsersList();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (activeView === 'roles') {
+      loadRolesList();
+    }
+  }, [token, activeView]);
 
   // Handle Create User
   const handleCreateUser = async (e) => {
@@ -203,23 +278,53 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
   return (
     <div className="flex flex-col gap-4 text-slate-800 antialiased">
       {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-            User Management &amp; Access Control
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Manage system staff, assign operational roles, and configure system permissions.
-          </p>
+      <div className="flex flex-col gap-3 bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              User Management &amp; Access Control
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              View store staff, filter operational roles, and inspect role permissions.
+            </p>
+          </div>
+
+          {activeView === 'users' && canManageUsers && (
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 rounded-md bg-orange-500 hover:bg-orange-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-colors self-start sm:self-auto"
+            >
+              <span>+ Add User</span>
+            </button>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="cursor-pointer inline-flex items-center gap-1.5 rounded-md bg-orange-500 hover:bg-orange-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-colors self-start sm:self-auto"
-        >
-          <span>+ Add User</span>
-        </button>
+        {/* Sub-navigation Tabs */}
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => handleSwitchView('users')}
+            className={`cursor-pointer px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              activeView === 'users'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Users ({users.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchView('roles')}
+            className={`cursor-pointer px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              activeView === 'roles'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Roles &amp; Permissions
+          </button>
+        </div>
       </div>
 
       {/* Success Notification Alert */}
@@ -230,57 +335,64 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
         </div>
       )}
 
-      {/* Search and Filters Bar */}
-      <div className="bg-white rounded-lg p-3 border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
-        {/* Search */}
-        <div className="relative flex-1 w-full md:w-auto">
-          <input
-            type="text"
-            placeholder="Search by name, email, phone, or outlet branch..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && loadUsersList()}
-            className="w-full h-8 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500"
-          />
-        </div>
+      {activeView === 'users' && (
+        <>
+          {/* Search and Filters Bar */}
+          <div className="bg-white rounded-lg p-3 border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
+            {/* Search */}
+            <div className="relative flex-1 w-full md:w-auto">
+              <input
+                type="text"
+                placeholder="Search by name, email, phone, or outlet branch..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && loadUsersList()}
+                className="w-full h-8 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500"
+              />
+            </div>
 
-        {/* Filters */}
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <select
-            value={selectedRole}
-            onChange={(e) => setSelectedRole(e.target.value)}
-            className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 cursor-pointer"
-          >
-            <option value="all">All Roles</option>
-            <option value="admin">Super Admin</option>
-            <option value="manager">Store Manager</option>
-            <option value="cashier">Cashier</option>
-            <option value="staff">Staff</option>
-          </select>
+            {/* Filters */}
+            <div className="flex items-center gap-2 w-full md:w-auto">
+              <select
+                value={selectedRole}
+                onChange={(e) => setSelectedRole(e.target.value)}
+                className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 cursor-pointer"
+              >
+                <option value="all">All Roles</option>
+                <option value="admin">Admin</option>
+                <option value="shopadmin">Shop Admin</option>
+                <option value="manager">Store Manager</option>
+                <option value="cashier">Cashier</option>
+                <option value="waiter">Waiter</option>
+                <option value="kitchen">Kitchen Staff</option>
+                <option value="accountant">Accountant</option>
+                <option value="inventory">Inventory Keeper</option>
+                <option value="staff">Staff</option>
+              </select>
 
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 cursor-pointer"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-700 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 cursor-pointer"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="inactive">Inactive Only</option>
+              </select>
 
-          <button
-            type="button"
-            onClick={loadUsersList}
-            className="h-8 px-3 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5"
-            title="Refresh list"
-          >
-            <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-        </div>
-      </div>
+              <button
+                type="button"
+                onClick={loadUsersList}
+                className="h-8 px-3 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer transition-colors flex items-center gap-1.5"
+                title="Refresh list"
+              >
+                <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+            </div>
+          </div>
 
       {/* Users Table Card */}
       <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
@@ -397,55 +509,71 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
 
                       {/* Actions */}
                       <td className="px-4 py-2.5 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {/* Edit User Button */}
-                          <button
-                            type="button"
-                            onClick={() => setEditingUser(u)}
-                            className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Edit User"
-                          >
-                            Edit
-                          </button>
+                        {(() => {
+                          const targetRole = (u.role || '').toLowerCase();
+                          const targetIsProtectedAdmin = ['admin', 'shopadmin', 'superadmin'].includes(targetRole);
+                          const canModifyTarget = canManageUsers && (isFullAdmin || !targetIsProtectedAdmin);
 
-                          {/* Reset Password Button */}
-                          <button
-                            type="button"
-                            onClick={() => setPasswordResetUser(u)}
-                            className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Reset Password"
-                          >
-                            Password
-                          </button>
+                          return (
+                            <div className="flex items-center justify-end gap-1">
+                              {canModifyTarget && (
+                                <>
+                                  {/* Edit User Button */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingUser(u)}
+                                    className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                    title="Edit User"
+                                  >
+                                    Edit
+                                  </button>
 
-                          {/* Login History Button */}
-                          {u.loginHistory && u.loginHistory.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setInspectingUserHistory(u)}
-                              className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                              title="View Login History"
-                            >
-                              History
-                            </button>
-                          )}
+                                  {/* Reset Password Button */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setPasswordResetUser(u)}
+                                    className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                    title="Reset Password"
+                                  >
+                                    Password
+                                  </button>
+                                </>
+                              )}
 
-                          {/* Status Toggle Button (Cannot deactivate own account) */}
-                          {!isCurrentUser && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleStatus(u)}
-                              className={`px-2 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
-                                u.status === 'active'
-                                  ? 'text-rose-600 hover:bg-rose-50'
-                                  : 'text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                              title={u.status === 'active' ? 'Deactivate Account' : 'Activate Account'}
-                            >
-                              {u.status === 'active' ? 'Deactivate' : 'Activate'}
-                            </button>
-                          )}
-                        </div>
+                              {/* Login History Button */}
+                              {u.loginHistory && u.loginHistory.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingUserHistory(u)}
+                                  className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+                                  title="View Login History"
+                                >
+                                  History
+                                </button>
+                              )}
+
+                              {/* Status Toggle Button (Cannot deactivate own account) */}
+                              {canModifyTarget && !isCurrentUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStatus(u)}
+                                  className={`px-2 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
+                                    u.status === 'active'
+                                      ? 'text-rose-600 hover:bg-rose-50'
+                                      : 'text-emerald-600 hover:bg-emerald-50'
+                                  }`}
+                                  title={u.status === 'active' ? 'Deactivate Account' : 'Activate Account'}
+                                >
+                                  {u.status === 'active' ? 'Deactivate' : 'Activate'}
+                                </button>
+                              )}
+
+                              {!canModifyTarget && !(u.loginHistory && u.loginHistory.length > 0) && (
+                                <span className="text-[11px] text-slate-400 px-2">View only</span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );
@@ -455,6 +583,109 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
           </div>
         )}
       </div>
+        </>
+      )}
+
+      {/* ROLES & PERMISSIONS MATRIX */}
+      {activeView === 'roles' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-lg border border-slate-200 p-4 shadow-xs">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">System Roles &amp; Assigned Permissions</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Review each role&apos;s responsibilities and exact module permissions enforced by the system.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {!canManageRoles && (
+                <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                  Read-only access
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={loadRolesList}
+                className="h-8 px-3 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer transition-colors"
+              >
+                Refresh Roles
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
+            {rolesLoading ? (
+              <div className="p-12 text-center">
+                <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
+                <p className="mt-2 text-xs text-slate-500">Loading roles and permissions...</p>
+              </div>
+            ) : rolesError ? (
+              <div className="p-8 text-center text-rose-600 font-medium text-xs">
+                {rolesError}
+              </div>
+            ) : roles.length === 0 ? (
+              <div className="p-12 text-center text-slate-500 text-xs">
+                No roles available.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {roles.map((roleItem) => {
+                  const badge = ROLE_BADGES[roleItem.id] || ROLE_BADGES.staff;
+                  const isExpanded = expandedRoleId === roleItem.id;
+                  const perms = Array.isArray(roleItem.permissions) ? roleItem.permissions : [];
+                  const visiblePerms = isExpanded ? perms : perms.slice(0, 8);
+
+                  return (
+                    <div key={roleItem.id} className="p-4 hover:bg-slate-50/60 transition-colors">
+                      <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                        <div className="space-y-1 max-w-xl">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border ${badge.bg}`}>
+                              {roleItem.name}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-400">key: {roleItem.id}</span>
+                            <span className="inline-flex items-center rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                              {roleItem.userCount || 0} {roleItem.userCount === 1 ? 'user' : 'users'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">{roleItem.description}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            {perms.length} {perms.length === 1 ? 'permission' : 'permissions'}
+                          </span>
+                          {perms.length > 8 && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedRoleId(isExpanded ? null : roleItem.id)}
+                              className="px-2.5 py-1 rounded border border-slate-200 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer transition-colors"
+                            >
+                              {isExpanded ? 'Show Less' : `Show All (${perms.length})`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {visiblePerms.map((permKey) => (
+                          <span
+                            key={permKey}
+                            title={permKey}
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700"
+                          >
+                            <span className="font-medium">{formatPermissionLabel(permKey)}</span>
+                            <span className="text-[10px] font-mono text-slate-400">({permKey})</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ADD USER MODAL */}
       {showAddModal && (
@@ -519,9 +750,13 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
                     }}
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   >
-                    <option value="cashier">Cashier (POS &amp; Invoices only)</option>
+                    <option value="cashier">Cashier (POS &amp; Invoices)</option>
+                    <option value="waiter">Waiter / Server (Table Ordering)</option>
+                    <option value="kitchen">Kitchen Staff (KDS)</option>
+                    <option value="accountant">Accountant (Reports &amp; Ledger)</option>
+                    <option value="inventory">Inventory Keeper (Stock)</option>
                     <option value="manager">Store Manager (Operations &amp; Reports)</option>
-                    <option value="admin">Super Admin (Full System Access)</option>
+                    {isFullAdmin && <option value="admin">Admin (Full Store Access)</option>}
                     <option value="staff">Staff (Operational Staff)</option>
                   </select>
                 </div>
@@ -650,8 +885,12 @@ export default function AdminUserManagement({ token, currentAdminUser }) {
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
                   >
                     <option value="cashier">Cashier</option>
+                    <option value="waiter">Waiter / Server</option>
+                    <option value="kitchen">Kitchen Staff</option>
+                    <option value="accountant">Accountant</option>
+                    <option value="inventory">Inventory Keeper</option>
                     <option value="manager">Store Manager</option>
-                    <option value="admin">Super Admin</option>
+                    {isFullAdmin && <option value="admin">Admin</option>}
                     <option value="staff">Staff</option>
                   </select>
                 </div>

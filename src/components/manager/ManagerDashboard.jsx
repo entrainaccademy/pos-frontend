@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Dashboard from '../dashboard/Dashboard';
+import AiInsightsComingSoon from '../dashboard/AiInsightsComingSoon';
 import ManagerReports from './ManagerReports';
 import ManagerStaff from './ManagerStaff';
 import ManagerInventory from './ManagerInventory';
@@ -91,6 +92,12 @@ export const TAB_TO_INVENTORY_ROUTE = {
 export const getTabFromPath = () => {
   if (typeof window === 'undefined') return 'overview';
   const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (path === '/ai-insights' || path.startsWith('/ai-insights/')) {
+    return 'ai_insights';
+  }
+  if (path === '/reports' || path.startsWith('/reports/')) {
+    return 'reports';
+  }
   if (ACCOUNT_ROUTES[path]) {
     return ACCOUNT_ROUTES[path];
   }
@@ -113,6 +120,7 @@ export default function ManagerDashboard({
   onSwitchToPOS,
   onLogout,
   onReprintOrder,
+  onSettingsSaved,
   settings = {},
 }) {
   const [activeTab, setActiveTab] = useState(getTabFromPath);
@@ -224,7 +232,15 @@ export default function ManagerDashboard({
     const isTargetInventory = !!TAB_TO_INVENTORY_ROUTE[tab] || (customPath && Object.values(TAB_TO_INVENTORY_ROUTE).includes(customPath));
     const isTargetAccount = !!TAB_TO_ACCOUNT_ROUTE[tab] || (customPath && Object.values(TAB_TO_ACCOUNT_ROUTE).includes(customPath));
 
-    if (isTargetAccount) {
+    if (tab === 'ai_insights' || customPath === '/ai-insights') {
+      if (currentPath !== '/ai-insights') {
+        window.history.pushState({ tab: 'ai_insights', subTab: childSubTab }, '', '/ai-insights');
+      }
+    } else if (tab === 'reports' || customPath === '/reports') {
+      if (currentPath !== '/reports') {
+        window.history.pushState({ tab: 'reports', subTab: childSubTab }, '', '/reports');
+      }
+    } else if (isTargetAccount) {
       const targetPath = customPath || TAB_TO_ACCOUNT_ROUTE[tab];
       if (currentPath !== targetPath) {
         window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
@@ -240,7 +256,13 @@ export default function ManagerDashboard({
         window.history.pushState({ tab, subTab: childSubTab }, '', targetPath);
       }
     } else {
-      if (INVENTORY_ROUTES[currentPath] || ITEMS_ROUTES[currentPath] || ACCOUNT_ROUTES[currentPath]) {
+      if (
+        INVENTORY_ROUTES[currentPath] ||
+        ITEMS_ROUTES[currentPath] ||
+        ACCOUNT_ROUTES[currentPath] ||
+        currentPath === '/ai-insights' ||
+        currentPath === '/reports'
+      ) {
         window.history.pushState({ tab, subTab: childSubTab }, '', '/dashboard');
       }
     }
@@ -429,42 +451,26 @@ export default function ManagerDashboard({
 
       {/* 6. USERS & ROLES */}
       {isUsersTab && (
-        <div className="space-y-4">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('users_list')}
-              className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeTab !== 'users_roles'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              Users Directory
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('users_roles')}
-              className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeTab === 'users_roles'
-                  ? 'bg-slate-900 text-white shadow-2xs'
-                  : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              Role &amp; Permissions Matrix
-            </button>
-          </div>
-
-          <AdminUserManagement
-            token={token}
-            currentAdminUser={managerUser}
-          />
-        </div>
+        <AdminUserManagement
+          token={effectiveToken}
+          currentAdminUser={managerUser}
+          subTab={activeTab === 'users_roles' ? 'roles' : 'users'}
+          onChangeSubTab={(t) => setActiveTab(t === 'roles' ? 'users_roles' : 'users_list')}
+        />
       )}
 
-      {/* 7. STAFF */}
-      {activeTab === 'staff' && (
-        <ManagerStaff token={token} subTab={subTab || 'list'} />
+      {/* 7. STAFF & ATTENDANCE */}
+      {(activeTab === 'staff' || activeTab.startsWith('staff_')) && (
+        <ManagerStaff
+          token={effectiveToken}
+          subTab={
+            activeTab === 'staff_attendance'
+              ? 'attendance'
+              : activeTab === 'staff_list'
+                ? 'list'
+                : (subTab || 'list')
+          }
+        />
       )}
 
       {/* 8. INVENTORY (With all 8 submenus / separate routes) */}
@@ -488,6 +494,13 @@ export default function ManagerDashboard({
         <ManagerReports token={token} />
       )}
 
+      {/* 10B. AI INSIGHTS - COMING SOON */}
+      {activeTab === 'ai_insights' && (
+        <AiInsightsComingSoon
+          onBackToDashboard={() => handleNavigateTab('overview', null, '/dashboard')}
+        />
+      )}
+
       {/* 11. MY PROFILE */}
       {activeTab === 'profile' && (
         <MyProfilePage
@@ -502,6 +515,7 @@ export default function ManagerDashboard({
         <SettingsPage
           token={effectiveToken}
           user={managerUser}
+          onSettingsSaved={onSettingsSaved}
         />
       )}
 

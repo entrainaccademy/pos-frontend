@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchSavedOrders } from '../services/api';
+import { fetchSavedOrders, updateOrderStatus } from '../services/api';
 
 export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
@@ -9,7 +9,7 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
 
   const loadKitchenOrders = useCallback(async () => {
     try {
-      const live = await fetchSavedOrders();
+      const live = await fetchSavedOrders(token);
       if (live && Array.isArray(live)) {
         setOrders(live);
       }
@@ -18,7 +18,7 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     loadKitchenOrders();
@@ -26,11 +26,17 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
     return () => clearInterval(interval);
   }, [loadKitchenOrders]);
 
-  const handleUpdateStatus = (orderId, newStatus) => {
+  const handleUpdateStatus = async (orderId, newStatus) => {
     setTicketStatuses((prev) => ({
       ...prev,
       [orderId]: newStatus,
     }));
+    try {
+      await updateOrderStatus(orderId, newStatus, token);
+      loadKitchenOrders();
+    } catch (err) {
+      console.warn('Kitchen status sync warning:', err.message);
+    }
   };
 
   const getOrderStatus = (order) => {

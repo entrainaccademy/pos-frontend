@@ -9,6 +9,7 @@ import AdminUserManagement from './AdminUserManagement';
 import AdminActivityLogs from './AdminActivityLogs';
 import AddProductModal from './AddProductModal';
 import EditProductModal from './EditProductModal';
+import ManagerTables from './manager/ManagerTables';
 import { fetchAdminStats } from '../services/api';
 
 export default function AdminDashboard({
@@ -88,6 +89,7 @@ export default function AdminDashboard({
   const topTabs = [
     { id: 'overview', label: 'Dashboard' },
     { id: 'orders', label: 'Orders' },
+    { id: 'tables', label: 'Tables' },
     { id: 'menu', label: 'Menu' },
     { id: 'inventory', label: 'Inventory' },
     { id: 'users', label: 'Users' },
@@ -212,6 +214,10 @@ export default function AdminDashboard({
 
           {activeTab === 'orders' && (
             <AdminOrdersList token={token} onSelectOrderToReprint={onReprintOrder} />
+          )}
+
+          {activeTab === 'tables' && (
+            <ManagerTables token={token} onSwitchToPOS={onSwitchToPOS} />
           )}
 
           {activeTab === 'menu' && (

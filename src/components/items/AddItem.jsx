@@ -96,17 +96,144 @@ export default function AddItem({
   ];
   const [selectedDietaryTags, setSelectedDietaryTags] = useState(editingItem?.dietaryTags || []);
 
-  // Variants management (when itemType === 'variants')
-  const [variantsList, setVariantsList] = useState(
-    editingItem?.variants?.length
-      ? editingItem.variants
-      : [
-          { name: 'Regular', sku: `${sku || 'SKU'}-REG`, price: retailPrice || 100, stock: openInventory || 20 },
-          { name: 'Large', sku: `${sku || 'SKU'}-LRG`, price: (Number(retailPrice) || 100) + 50, stock: openInventory || 20 },
-        ]
+  // Variants management (when itemType === 'variants') - NO hardcoded demo variants
+  const [variantsList, setVariantsList] = useState(() =>
+    Array.isArray(editingItem?.variants) && editingItem.variants.length > 0
+      ? editingItem.variants.map((v) => ({
+          ...(v._id ? { _id: v._id } : {}),
+          name: v.name || '',
+          sku: v.sku || '',
+          price: Number(v.price) || 0,
+          mrp: Number(v.mrp !== undefined && v.mrp !== '' ? v.mrp : v.price) || 0,
+          stockQuantity: Number(v.stockQuantity ?? v.stock ?? 0),
+          recipeId: v.recipeId || undefined,
+          isAvailable: v.isAvailable !== false,
+        }))
+      : []
   );
   const [newVariantName, setNewVariantName] = useState('');
   const [newVariantPrice, setNewVariantPrice] = useState('');
+  const [newVariantMrp, setNewVariantMrp] = useState('');
+  const [newVariantSku, setNewVariantSku] = useState('');
+  const [newVariantStock, setNewVariantStock] = useState('');
+  const [editingVariantIdx, setEditingVariantIdx] = useState(null);
+  const [variantError, setVariantError] = useState('');
+
+  const buildVariantAutoSku = (vName, existingList = variantsList, skipIdx = -1) => {
+    const cleanBase =
+      String(sku || '').trim() ||
+      `${String(itemName || 'ITM')
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(0, 3) || 'ITM'}-001`;
+    const vCode =
+      String(vName || 'V')
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(0, 1) || 'V';
+    const used = new Set(
+      existingList
+        .filter((_, idx) => idx !== skipIdx)
+        .map((x) => String(x.sku || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    let candidate = `${cleanBase}-${vCode}`;
+    if (!used.has(candidate.toUpperCase())) return candidate;
+    const vCodeLong =
+      String(vName || 'VAR')
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .toUpperCase()
+        .slice(0, 3) || 'VAR';
+    candidate = `${cleanBase}-${vCodeLong}`;
+    let seq = 2;
+    while (used.has(candidate.toUpperCase())) {
+      candidate = `${cleanBase}-${vCodeLong}${seq}`;
+      seq += 1;
+    }
+    return candidate;
+  };
+
+  const resetVariantInputs = () => {
+    setNewVariantName('');
+    setNewVariantPrice('');
+    setNewVariantMrp('');
+    setNewVariantSku('');
+    setNewVariantStock('');
+    setEditingVariantIdx(null);
+    setVariantError('');
+  };
+
+  const handleAddOrUpdateVariant = () => {
+    setVariantError('');
+    const cleanName = String(newVariantName || '').trim();
+    if (!cleanName) {
+      setVariantError('Variant Name is required (e.g., Full, Half).');
+      return;
+    }
+
+    const parsedPrice = Number(newVariantPrice);
+    if (newVariantPrice === '' || isNaN(parsedPrice) || parsedPrice <= 0) {
+      setVariantError('Selling Price must be greater than zero.');
+      return;
+    }
+
+    const parsedStock = newVariantStock === '' ? 0 : Number(newVariantStock);
+    if (isNaN(parsedStock) || parsedStock < 0) {
+      setVariantError('Stock Quantity cannot be negative.');
+      return;
+    }
+
+    const parsedMrp = newVariantMrp === '' ? parsedPrice : Number(newVariantMrp);
+    if (isNaN(parsedMrp) || parsedMrp < 0) {
+      setVariantError('MRP cannot be negative.');
+      return;
+    }
+
+    const isDupName = variantsList.some(
+      (v, idx) =>
+        idx !== editingVariantIdx &&
+        String(v.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (isDupName) {
+      setVariantError(`Variant "${cleanName}" already exists. Duplicate variant names are not allowed.`);
+      return;
+    }
+
+    const resolvedSku =
+      String(newVariantSku || '').trim() ||
+      buildVariantAutoSku(cleanName, variantsList, editingVariantIdx ?? -1);
+
+    const entry = {
+      ...(editingVariantIdx !== null && variantsList[editingVariantIdx]?._id
+        ? { _id: variantsList[editingVariantIdx]._id }
+        : {}),
+      name: cleanName,
+      sku: resolvedSku,
+      price: parsedPrice,
+      mrp: parsedMrp,
+      stockQuantity: parsedStock,
+      isAvailable: true,
+    };
+
+    if (editingVariantIdx !== null) {
+      setVariantsList((prev) => prev.map((v, idx) => (idx === editingVariantIdx ? entry : v)));
+    } else {
+      setVariantsList((prev) => [...prev, entry]);
+    }
+    resetVariantInputs();
+  };
+
+  const handleStartEditVariant = (idx) => {
+    const target = variantsList[idx];
+    if (!target) return;
+    setEditingVariantIdx(idx);
+    setNewVariantName(target.name || '');
+    setNewVariantPrice(String(target.price ?? ''));
+    setNewVariantMrp(target.mrp !== undefined && target.mrp !== '' ? String(target.mrp) : String(target.price ?? ''));
+    setNewVariantSku(target.sku || '');
+    setNewVariantStock(String(target.stockQuantity ?? target.stock ?? 0));
+    setVariantError('');
+  };
 
   // Composite / Combo components management (when itemType === 'composite')
   const [compositeComponents, setCompositeComponents] = useState(
@@ -335,14 +462,37 @@ export default function AddItem({
       setErrorMessage('Category is required.');
       return;
     }
-    if (retailPrice === '' || Number(retailPrice) < 0) {
+    if (itemType !== 'variants' && (retailPrice === '' || Number(retailPrice) < 0)) {
       setErrorMessage('Retail Price is required and cannot be negative.');
       return;
     }
 
-    if (itemType === 'variants' && variantsList.length === 0) {
-      setErrorMessage('Please add at least one variant.');
-      return;
+    if (itemType === 'variants') {
+      if (variantsList.length === 0) {
+        setErrorMessage('Please add at least one valid variant before saving.');
+        return;
+      }
+      const seenNames = new Set();
+      for (const v of variantsList) {
+        const cleanVName = String(v.name || '').trim();
+        if (!cleanVName) {
+          setErrorMessage('All variants must have a Variant Name.');
+          return;
+        }
+        if (seenNames.has(cleanVName.toLowerCase())) {
+          setErrorMessage(`Duplicate variant name "${cleanVName}" is not allowed.`);
+          return;
+        }
+        seenNames.add(cleanVName.toLowerCase());
+        if (Number(v.price) <= 0 || isNaN(Number(v.price))) {
+          setErrorMessage(`Variant "${cleanVName}" must have a selling price greater than zero.`);
+          return;
+        }
+        if (Number(v.stockQuantity ?? v.stock ?? 0) < 0 || isNaN(Number(v.stockQuantity ?? v.stock ?? 0))) {
+          setErrorMessage(`Variant "${cleanVName}" stock cannot be negative.`);
+          return;
+        }
+      }
     }
 
     if (itemType === 'composite' && compositeComponents.length === 0) {
@@ -353,6 +503,32 @@ export default function AddItem({
     setSaving(true);
 
     try {
+      const sanitizedVariants =
+        itemType === 'variants'
+          ? variantsList.map((v, idx) => ({
+              ...(v._id ? { _id: v._id } : {}),
+              name: String(v.name || '').trim(),
+              sku: String(v.sku || '').trim() || buildVariantAutoSku(v.name, variantsList, idx),
+              price: Number(v.price),
+              mrp: Number(v.mrp !== undefined && v.mrp !== '' ? v.mrp : v.price),
+              stockQuantity: Math.max(0, Number(v.stockQuantity ?? v.stock ?? 0)),
+              ...(v.recipeId ? { recipeId: v.recipeId } : {}),
+              isAvailable: v.isAvailable !== false,
+            }))
+          : [];
+
+      const computedBasePrice =
+        itemType === 'variants'
+          ? (Number(retailPrice) > 0
+              ? Number(retailPrice)
+              : Math.min(...sanitizedVariants.map((v) => v.price)))
+          : Number(retailPrice);
+
+      const computedStock =
+        itemType === 'variants'
+          ? sanitizedVariants.reduce((sum, v) => sum + Number(v.stockQuantity || 0), 0)
+          : Number(openInventory) || 0;
+
       const payload = {
         name: itemName.trim(),
         description: description.trim(),
@@ -361,14 +537,14 @@ export default function AddItem({
         unit: unit.trim(),
         sku: sku.trim(),
         barcode: '',
-        mrp: Number(mrp) || Number(retailPrice),
+        mrp: Number(mrp) || computedBasePrice,
         hsn: hsn.trim(),
-        price: Number(retailPrice),
+        price: computedBasePrice,
         minRetailPrice: Number(minRetailPrice) || 0,
         cost: Number(inventoryCost) || 0,
-        openInventory: Number(openInventory) || 0,
+        openInventory: computedStock,
         reorderPoint: Number(reorderPoint) || 0,
-        stockQuantity: Number(openInventory) || 0,
+        stockQuantity: computedStock,
         lowStockAlert: Number(reorderPoint) || 0,
         saleGst: String(saleGst),
         purchaseGst: String(purchaseGst),
@@ -383,7 +559,7 @@ export default function AddItem({
         isService,
         itemType,
         dietaryTags: selectedDietaryTags,
-        variants: itemType === 'variants' ? variantsList : [],
+        variants: sanitizedVariants,
         compositeItems: itemType === 'composite' ? compositeComponents : [],
         modifiers: selectedModifiers,
       };
@@ -556,77 +732,200 @@ export default function AddItem({
         {/* ----------------------------------------------------------- */}
         {itemType === 'variants' && (
           <div className="bg-white rounded-lg p-5 border border-slate-200 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">Manage Item Variants</h2>
-                <p className="text-xs text-slate-500 font-medium">Each variant has its own SKU, price, and stock count.</p>
+                <p className="text-xs text-slate-500 font-medium">
+                  Add sizes or portions (e.g. Full, Half) with individual selling prices, auto/custom SKUs, and separate stock quantities.
+                </p>
+              </div>
+              {variantsList.length > 0 && (
+                <span className="rounded-full bg-orange-50 border border-orange-200 px-3 py-1 text-xs font-bold text-orange-700">
+                  {variantsList.length} Variant{variantsList.length === 1 ? '' : 's'} Added
+                </span>
+              )}
+            </div>
+
+            {/* Variant Creation / Edit Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5 items-end bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+              <div className="md:col-span-2">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Variant Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., Full, Half"
+                  value={newVariantName}
+                  onChange={(e) => setNewVariantName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddOrUpdateVariant();
+                    }
+                  }}
+                  className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Selling Price (₹) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="180"
+                  value={newVariantPrice}
+                  onChange={(e) => setNewVariantPrice(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddOrUpdateVariant();
+                    }
+                  }}
+                  className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs font-bold text-slate-900 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  MRP (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Optional"
+                  value={newVariantMrp}
+                  onChange={(e) => setNewVariantMrp(e.target.value)}
+                  className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  SKU (Auto if blank)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Auto-generated"
+                  value={newVariantSku}
+                  onChange={(e) => setNewVariantSku(e.target.value)}
+                  className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs font-mono text-slate-800 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Stock Qty <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="50"
+                  value={newVariantStock}
+                  onChange={(e) => setNewVariantStock(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddOrUpdateVariant();
+                    }
+                  }}
+                  className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs font-semibold text-slate-900 focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2 md:col-span-6 flex items-center justify-between gap-2 pt-1">
+                {variantError ? (
+                  <span className="text-xs font-semibold text-rose-600">{variantError}</span>
+                ) : (
+                  <span className="text-[11px] text-slate-500">
+                    {editingVariantIdx !== null
+                      ? `Editing variant "${variantsList[editingVariantIdx]?.name}" — click Update Variant to save row changes.`
+                      : 'Enter variant details above and click + Add Variant.'}
+                  </span>
+                )}
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {editingVariantIdx !== null && (
+                    <button
+                      type="button"
+                      onClick={resetVariantInputs}
+                      className="px-3.5 h-9 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleAddOrUpdateVariant}
+                    className="px-4 h-9 bg-orange-500 text-white rounded-md text-xs font-bold hover:bg-orange-600 cursor-pointer transition-colors"
+                  >
+                    {editingVariantIdx !== null ? 'Update Variant' : '+ Add Variant'}
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                placeholder="Variant Name (e.g. Small, Large, Chocolate)"
-                value={newVariantName}
-                onChange={(e) => setNewVariantName(e.target.value)}
-                className="flex-1 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
-              />
-              <input
-                type="number"
-                placeholder="Price (₹)"
-                value={newVariantPrice}
-                onChange={(e) => setNewVariantPrice(e.target.value)}
-                className="w-32 px-4 py-2 border border-slate-200 rounded-md text-sm font-semibold focus:outline-none focus:border-orange-500"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newVariantName.trim()) return;
-                  const newVar = {
-                    name: newVariantName.trim(),
-                    sku: `${sku || 'SKU'}-${newVariantName.trim().toUpperCase().replace(/\s+/g, '')}`,
-                    price: Number(newVariantPrice) || Number(retailPrice) || 0,
-                    stock: Number(openInventory) || 20,
-                  };
-                  setVariantsList((prev) => [...prev, newVar]);
-                  setNewVariantName('');
-                  setNewVariantPrice('');
-                }}
-                className="px-4 py-2 bg-orange-500 text-white rounded-md text-xs font-bold hover:bg-orange-600 cursor-pointer"
-              >
-                + Add Variant
-              </button>
-            </div>
-
+            {/* Variants Table */}
             <div className="border border-slate-200 rounded-md overflow-hidden">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 uppercase font-black border-b border-slate-200">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-black border-b border-slate-200">
                   <tr>
                     <th className="py-2.5 px-4">Variant Name</th>
                     <th className="py-2.5 px-4">SKU</th>
-                    <th className="py-2.5 px-4">Price (₹)</th>
+                    <th className="py-2.5 px-4">Price</th>
+                    <th className="py-2.5 px-4">MRP</th>
                     <th className="py-2.5 px-4">Stock</th>
                     <th className="py-2.5 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {variantsList.map((v, i) => (
-                    <tr key={i} className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-4 font-bold text-slate-900">{v.name}</td>
-                      <td className="py-2.5 px-4 font-mono text-slate-600">{v.sku}</td>
-                      <td className="py-2.5 px-4 font-bold text-slate-900">₹{v.price}</td>
-                      <td className="py-2.5 px-4 font-semibold text-slate-700">{v.stock} units</td>
-                      <td className="py-2.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setVariantsList((prev) => prev.filter((_, idx) => idx !== i))}
-                          className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
-                        >
-                          Delete
-                        </button>
+                  {variantsList.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 px-4 text-center text-slate-400">
+                        No variants added yet. Add variants such as Full or Half above.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    variantsList.map((v, i) => (
+                      <tr
+                        key={v._id || `${v.name}_${i}`}
+                        className={`hover:bg-slate-50/70 ${editingVariantIdx === i ? 'bg-orange-50/50' : ''}`}
+                      >
+                        <td className="py-2.5 px-4 font-bold text-slate-900">{v.name}</td>
+                        <td className="py-2.5 px-4 font-mono text-slate-600">{v.sku || '—'}</td>
+                        <td className="py-2.5 px-4 font-bold text-slate-900">₹{Number(v.price || 0)}</td>
+                        <td className="py-2.5 px-4 font-medium text-slate-500">₹{Number(v.mrp || v.price || 0)}</td>
+                        <td className="py-2.5 px-4 font-semibold text-slate-700">{Number(v.stockQuantity ?? v.stock ?? 0)}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditVariant(i)}
+                              className="text-orange-600 hover:text-orange-800 font-bold cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVariantsList((prev) => prev.filter((_, idx) => idx !== i));
+                                if (editingVariantIdx === i) resetVariantInputs();
+                                else if (editingVariantIdx !== null && editingVariantIdx > i) {
+                                  setEditingVariantIdx(editingVariantIdx - 1);
+                                }
+                              }}
+                              className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -876,19 +1175,23 @@ export default function AddItem({
             {/* CARD 2: PRICING & STOCK */}
             <div className="bg-white rounded-lg p-6 border border-slate-200/90 shadow-2xs space-y-4">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Pricing & Stock</h2>
-                <p className="text-xs text-slate-400 font-medium">Same price or per store - scales to 100+ stores</p>
+                <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Pricing &amp; Stock</h2>
+                <p className="text-xs text-slate-400 font-medium">
+                  {itemType === 'variants'
+                    ? 'Selling price and stock are managed per variant above (base retail price defaults to the lowest variant price).'
+                    : 'Same price or per store - scales to 100+ stores'}
+                </p>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-                    Retail Price <span className="text-rose-500">*</span>
+                    {itemType === 'variants' ? 'Base Price (Auto)' : 'Retail Price'} {itemType !== 'variants' && <span className="text-rose-500">*</span>}
                   </label>
                   <input
                     type="number"
                     min="0"
-                    required
+                    required={itemType !== 'variants'}
                     value={retailPrice}
                     onChange={(e) => setRetailPrice(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-sm font-black text-slate-900 focus:bg-white focus:outline-none focus:border-orange-500 transition-all"

@@ -14,6 +14,8 @@ export default function ManagerStaff({ token, subTab = 'list' }) {
   const [activeSubTab, setActiveSubTab] = useState(subTab);
   const [staffList, setStaffList] = useState([]);
   const [attendanceList, setAttendanceList] = useState([]);
+  const [attendanceDateFilter, setAttendanceDateFilter] = useState('all'); // 'all' | YYYY-MM-DD
+  const [attendanceSearch, setAttendanceSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showClockInModal, setShowClockInModal] = useState(false);
@@ -32,12 +34,12 @@ export default function ManagerStaff({ token, subTab = 'list' }) {
     (s) => s.status === 'active' && !attendanceList.some((a) => a.staffId === s.staffId && !a.clockOut)
   );
 
-  const loadAll = async () => {
+  const loadAll = async (dateFilter = attendanceDateFilter) => {
     setIsLoading(true);
     try {
       const [staffData, attData] = await Promise.all([
         fetchStaffList(token),
-        fetchAttendance(getKolkataTodayString(), token),
+        fetchAttendance(dateFilter || 'all', token),
       ]);
       setStaffList(staffData);
       setAttendanceList(attData);
@@ -49,8 +51,18 @@ export default function ManagerStaff({ token, subTab = 'list' }) {
   };
 
   useEffect(() => {
-    loadAll();
-  }, [token]);
+    loadAll(attendanceDateFilter);
+  }, [token, attendanceDateFilter]);
+
+  useEffect(() => {
+    const handleAttSync = () => loadAll(attendanceDateFilter);
+    window.addEventListener('laban_attendance_updated', handleAttSync);
+    window.addEventListener('focus', handleAttSync);
+    return () => {
+      window.removeEventListener('laban_attendance_updated', handleAttSync);
+      window.removeEventListener('focus', handleAttSync);
+    };
+  }, [attendanceDateFilter, token]);
 
   useEffect(() => {
     if (subTab) setActiveSubTab(subTab);
@@ -253,74 +265,148 @@ export default function ManagerStaff({ token, subTab = 'list' }) {
         </div>
       )}
 
-      {activeSubTab === 'attendance' && (
+      {activeSubTab === 'attendance' && (() => {
+        const filteredAttendance = attendanceList.filter((att) => {
+          const q = attendanceSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            String(att.staffName || '').toLowerCase().includes(q) ||
+            String(att.staffId || '').toLowerCase().includes(q) ||
+            String(att.role || '').toLowerCase().includes(q)
+          );
+        });
+
+        const formatDuration = (att) => {
+          if (!att.clockOut) {
+            const mins = Math.max(0, Math.round((Date.now() - new Date(att.clockIn).getTime()) / 60000));
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            return `${h}h ${m}m (Live)`;
+          }
+          if (typeof att.workingMinutes === 'number' && att.workingMinutes >= 0) {
+            const h = Math.floor(att.workingMinutes / 60);
+            const m = att.workingMinutes % 60;
+            return `${h}h ${m}m`;
+          }
+          return `${Number(att.workingHours || 0).toFixed(2)} hrs`;
+        };
+
+        return (
         <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 border-b border-slate-200 bg-white">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 border-b border-slate-200 bg-white">
             <div>
-              <h3 className="text-xs font-semibold text-slate-900">Today's Attendance Log</h3>
-              <p className="text-[11px] text-slate-500">Clock-in and clock-out hours for {getKolkataTodayString()}</p>
+              <h3 className="text-sm font-bold text-slate-900">Attendance Management</h3>
+              <p className="text-[11px] text-slate-500">
+                Automatic cashier POS login/logout tracking and manual staff shift logs
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={handleOpenClockInModal}
-              className="cursor-pointer px-3.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white font-medium text-xs shadow-xs transition-colors w-fit"
-            >
-              <span>+ Clock In Staff</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                placeholder="Search employee name or ID..."
+                value={attendanceSearch}
+                onChange={(e) => setAttendanceSearch(e.target.value)}
+                className="h-8 rounded-md border border-slate-300 px-2.5 text-xs text-slate-800 focus:outline-none focus:border-orange-500"
+              />
+              <button
+                type="button"
+                onClick={() => setAttendanceDateFilter('all')}
+                className={`cursor-pointer h-8 px-2.5 rounded-md text-xs font-medium ${
+                  attendanceDateFilter === 'all'
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                All Dates
+              </button>
+              <button
+                type="button"
+                onClick={() => setAttendanceDateFilter(getKolkataTodayString())}
+                className={`cursor-pointer h-8 px-2.5 rounded-md text-xs font-medium ${
+                  attendanceDateFilter === getKolkataTodayString()
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Today
+              </button>
+              <input
+                type="date"
+                value={attendanceDateFilter === 'all' ? '' : attendanceDateFilter}
+                onChange={(e) => setAttendanceDateFilter(e.target.value || 'all')}
+                className="h-8 rounded-md border border-slate-300 px-2 text-xs text-slate-800"
+              />
+              <button
+                type="button"
+                onClick={() => loadAll(attendanceDateFilter)}
+                className="cursor-pointer h-8 px-2.5 rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-medium"
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenClockInModal}
+                className="cursor-pointer h-8 px-3 rounded-md bg-orange-500 hover:bg-orange-600 text-white font-medium text-xs transition-colors"
+              >
+                + Clock In Staff
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs whitespace-nowrap">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
-                  <th className="px-3 py-2.5">Staff</th>
+                  <th className="px-3 py-2.5">Employee Name</th>
                   <th className="px-3 py-2.5">Date</th>
-                  <th className="px-3 py-2.5">Clock In</th>
-                  <th className="px-3 py-2.5">Clock Out</th>
-                  <th className="px-3 py-2.5">Hours</th>
-                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5">Check-In Time</th>
+                  <th className="px-3 py-2.5">Check-Out Time</th>
+                  <th className="px-3 py-2.5">Total Working Hours</th>
+                  <th className="px-3 py-2.5">Attendance Status</th>
                   <th className="px-3 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {attendanceList.length === 0 ? (
+                {filteredAttendance.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="text-center py-10 text-slate-500">
                       <div className="flex flex-col items-center justify-center gap-1.5">
-                        <p className="font-semibold text-slate-800 text-xs">No staff attendance logged for today</p>
-                        <p className="text-[11px] text-slate-500">Clock in cashiers and team members when they start their shift</p>
-                        <button
-                          type="button"
-                          onClick={handleOpenClockInModal}
-                          className="mt-2 cursor-pointer px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-medium rounded-md text-xs shadow-xs transition-colors"
-                        >
-                          + Clock In Staff
-                        </button>
+                        <p className="font-semibold text-slate-800 text-xs">No attendance records found</p>
+                        <p className="text-[11px] text-slate-500">Cashiers are checked in automatically when they log into POS</p>
                       </div>
                     </td>
                   </tr>
                 ) : (
-                  attendanceList.map((att) => (
+                  filteredAttendance.map((att) => {
+                    const isCheckedIn = !att.clockOut;
+                    const badgeLabel = isCheckedIn ? 'Checked In' : (att.shiftStatus || 'Checked Out');
+                    return (
                     <tr key={att._id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-3 py-2.5">
                         <span className="font-semibold text-slate-900 block">{att.staffName}</span>
-                        <span className="text-[10px] text-slate-500 font-mono">{att.staffId}</span>
+                        <span className="text-[10px] text-slate-500 font-mono">
+                          {att.staffId} {att.role ? `• ${att.role.toUpperCase()}` : ''}
+                        </span>
                       </td>
                       <td className="px-3 py-2.5 text-slate-600">{att.date}</td>
                       <td className="px-3 py-2.5 text-emerald-700 font-medium">
                         {att.clockIn ? new Date(att.clockIn).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
                       </td>
                       <td className="px-3 py-2.5 text-slate-600 font-medium">
-                        {att.clockOut ? new Date(att.clockOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Active now'}
+                        {att.clockOut ? new Date(att.clockOut).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Still on shift'}
                       </td>
-                      <td className="px-3 py-2.5 font-semibold text-slate-900">{att.workingHours || '—'} hrs</td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-900">{formatDuration(att)}</td>
                       <td className="px-3 py-2.5">
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {att.status}
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                          isCheckedIn
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}>
+                          {badgeLabel}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 text-right">
-                        {!att.clockOut && (
+                        {isCheckedIn && (
                           <button
                             type="button"
                             onClick={() => handleClockOut(att._id)}
@@ -331,13 +417,14 @@ export default function ManagerStaff({ token, subTab = 'list' }) {
                         )}
                       </td>
                     </tr>
-                  ))
+                  );})
                 )}
               </tbody>
             </table>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {(activeSubTab === 'shifts' || activeSubTab === 'performance') && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

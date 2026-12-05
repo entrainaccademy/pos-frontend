@@ -1,16 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { fetchProducts, fetchSavedOrders, createOrder } from '../services/api';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { fetchProducts, fetchSavedOrders, fetchTables, createOrder } from '../services/api';
 
 export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }) {
-  const [tables, setTables] = useState(() =>
-    Array.from({ length: 12 }, (_, i) => ({
-      id: `T-${i + 1}`,
-      number: `T-${i + 1}`,
-      status: i === 1 || i === 3 ? 'occupied' : i === 5 ? 'ready_to_bill' : 'available',
-      guestCount: i === 1 ? 2 : i === 3 ? 4 : i === 5 ? 3 : 0,
-      activeOrderNumber: i === 1 ? 'ORD-01' : null,
-    }))
-  );
+  const [tables, setTables] = useState([]);
 
   const [selectedTable, setSelectedTable] = useState(null);
   const [products, setProducts] = useState([]);
@@ -21,18 +13,53 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
   const [notification, setNotification] = useState(null);
   const [recentOrders, setRecentOrders] = useState([]);
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [prods, ords] = await Promise.all([fetchProducts(), fetchSavedOrders()]);
-        if (prods) setProducts(prods);
-        if (ords) setRecentOrders(ords.filter((o) => o.serviceType === 'Dine in'));
-      } catch (err) {
-        console.warn('Waiter portal data loading error:', err.message);
+  const loadData = useCallback(async () => {
+    try {
+      const [prods, ords, liveTables] = await Promise.all([
+        fetchProducts(token),
+        fetchSavedOrders(token),
+        fetchTables({ activeOnly: true }, token).catch(() => []),
+      ]);
+      if (prods) setProducts(prods);
+      if (ords) setRecentOrders(ords.filter((o) => o.serviceType === 'Dine in'));
+      if (Array.isArray(liveTables)) {
+        setTables(
+          liveTables.map((t) => ({
+            id: t._id || t.id,
+            _id: t._id || t.id,
+            number: t.name,
+            name: t.name,
+            capacity: t.capacity,
+            status:
+              t.status === 'Occupied'
+                ? 'occupied'
+                : t.status === 'Reserved'
+                ? 'ready_to_bill'
+                : 'available',
+            activeOrderNumber: t.activeOrder?.orderNumber || null,
+          }))
+        );
       }
+    } catch (err) {
+      console.warn('Waiter portal data loading error:', err.message);
     }
+  }, [token]);
+
+  useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleSync = () => loadData();
+    window.addEventListener('laban_tables_updated', handleSync);
+    window.addEventListener('laban_order_created', handleSync);
+    window.addEventListener('laban_order_updated', handleSync);
+    return () => {
+      window.removeEventListener('laban_tables_updated', handleSync);
+      window.removeEventListener('laban_order_created', handleSync);
+      window.removeEventListener('laban_order_updated', handleSync);
+    };
+  }, [loadData]);
 
   const filteredProducts = useMemo(() => {
     if (selectedCategory === 'All') return products;
@@ -75,6 +102,7 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
     try {
       const orderPayload = {
         serviceType: 'Dine in',
+        tableId: selectedTable._id || selectedTable.id,
         tableNumber: selectedTable.number,
         items: tableCart,
         subtotal: cartTotal,
@@ -84,8 +112,8 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
         kitchenNotes,
       };
 
-      const res = await createOrder(orderPayload);
-      setNotification(`Ticket sent to kitchen for Table ${selectedTable.number}! Order: ${res.orderNumber || 'Saved'}`);
+      const res = await createOrder(orderPayload, token);
+      setNotification(`Ticket sent to kitchen for ${selectedTable.number}! Order: ${res.orderNumber || 'Saved'}`);
       setTables((prev) =>
         prev.map((t) => (t.id === selectedTable.id ? { ...t, status: 'occupied' } : t))
       );
@@ -117,7 +145,7 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Staff: <span className="font-medium text-slate-700">{user?.name || 'Floor Waiter'}</span> • Tables T1-T12
+              Staff: <span className="font-medium text-slate-700">{user?.name || 'Floor Waiter'}</span> • {tables.length} Active Tables
             </p>
           </div>
         </div>
@@ -164,6 +192,11 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
               </div>
             </div>
 
+            {tables.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">
+                No active tables found. Ask an admin or manager to add tables in Table Management.
+              </div>
+            ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
               {tables.map((tbl) => {
                 const isSelected = selectedTable?.id === tbl.id;
@@ -191,6 +224,7 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Menu Catalog for Selected Table */}

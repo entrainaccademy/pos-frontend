@@ -34,10 +34,9 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }) {
       ],
     },
     {
-      category: 'Search & AI Assistant',
+      category: 'Search & Utilities',
       shortcuts: [
         { keys: ['Ctrl', 'K'], description: 'Open Global Search' },
-        { keys: ['Alt', 'A'], description: 'Ask Lio AI Insights' },
         { keys: ['/'], description: 'Quick Filter Table Rows' },
       ],
     },

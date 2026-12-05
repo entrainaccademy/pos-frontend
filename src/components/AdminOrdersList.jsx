@@ -126,7 +126,7 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
           type="button"
           onClick={loadOrders}
           disabled={isLoading}
-          className="cursor-pointer inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors disabled:opacity-50"
+          className="cursor-pointer inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 active:bg-slate-100 transition-colors disabled:opacity-50"
         >
           <svg className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-orange-500' : 'text-slate-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -145,11 +145,11 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by Order # or Token..."
-              className="h-8 w-full rounded-md border border-slate-300 bg-slate-50 px-3 pr-16 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-orange-500 focus:bg-white"
+              className="h-10 w-full rounded-md border border-slate-300 bg-slate-50 px-3 pr-20 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-orange-500 focus:bg-white"
             />
             <button
               type="submit"
-              className="absolute right-1 top-1 h-6 cursor-pointer rounded bg-slate-900 px-2.5 text-[11px] font-medium text-white hover:bg-slate-800"
+              className="absolute right-1 top-1 h-8 cursor-pointer rounded bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-800 active:bg-slate-950"
             >
               Search
             </button>
@@ -161,15 +161,15 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-900 outline-none focus:border-orange-500"
+              className="h-10 rounded-md border border-slate-300 bg-white px-3 text-xs sm:text-sm text-slate-900 outline-none focus:border-orange-500"
             />
             <button
               type="button"
               onClick={() => setSelectedDate(getKolkataTodayString())}
-              className={`h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors ${
+              className={`h-10 cursor-pointer rounded-md px-3.5 text-xs sm:text-sm font-medium transition-colors ${
                 selectedDate === getKolkataTodayString()
                   ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100'
               }`}
             >
               Today
@@ -177,10 +177,10 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
             <button
               type="button"
               onClick={() => setSelectedDate(getKolkataYesterdayString())}
-              className={`h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors ${
+              className={`h-10 cursor-pointer rounded-md px-3.5 text-xs sm:text-sm font-medium transition-colors ${
                 selectedDate === getKolkataYesterdayString()
                   ? 'bg-slate-900 text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100'
               }`}
             >
               Yesterday
@@ -189,7 +189,7 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
               <button
                 type="button"
                 onClick={() => setSelectedDate('')}
-                className="cursor-pointer text-xs font-medium text-orange-600 hover:underline"
+                className="cursor-pointer h-10 px-2.5 text-xs font-medium text-orange-600 hover:underline"
               >
                 Clear Date
               </button>
@@ -205,7 +205,7 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
-                className="h-7 cursor-pointer rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 outline-none"
+                className="h-9 cursor-pointer rounded border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 outline-none"
               >
                 <option value="All">All Statuses</option>
                 <option value="PAID">PAID</option>
@@ -218,7 +218,7 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
               <select
                 value={selectedServiceType}
                 onChange={(e) => setSelectedServiceType(e.target.value)}
-                className="h-7 cursor-pointer rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 outline-none"
+                className="h-9 cursor-pointer rounded border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 outline-none"
               >
                 <option value="All">All Dining Modes</option>
                 <option value="Takeaway">Takeaway</option>
@@ -337,11 +337,11 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
                         </span>
                       </td>
 
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <td className="py-2 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setInspectingOrder(ord)}
-                          className="cursor-pointer px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors"
+                          className="cursor-pointer h-9 px-3 rounded-md text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200 border border-slate-200 transition-colors"
                         >
                           View Details
                         </button>
@@ -358,12 +358,12 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
                 <span className="text-slate-500">
                   Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, orders.length)} of {orders.length} orders
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    className="cursor-pointer px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                    className="cursor-pointer h-9 px-3.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-40"
                   >
                     Previous
                   </button>
@@ -374,7 +374,7 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
                     type="button"
                     disabled={currentPage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    className="cursor-pointer px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                    className="cursor-pointer h-9 px-3.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 disabled:opacity-40"
                   >
                     Next
                   </button>

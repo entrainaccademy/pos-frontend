@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import LithosTopNav from '../navigation/LithosTopNav';
-import AskLioModal from '../navigation/AskLioModal';
 import KeyboardShortcutsModal from '../navigation/KeyboardShortcutsModal';
 
 /**
@@ -25,7 +24,6 @@ export default function Dashboard({
   const [channelFilter, setChannelFilter] = useState('today'); // 'today' | 'week' | 'month'
   const [showChannelDropdown, setShowChannelDropdown] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [showAiModal, setShowAiModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -59,12 +57,12 @@ export default function Dashboard({
     };
   }, []);
 
-  // Global Keyboard Shortcuts (⌘K / Ctrl+K for Ask Lio AI, ? for Shortcuts)
+  // Global Keyboard Shortcuts (⌘K / Ctrl+K for Search, ? for Shortcuts)
   useEffect(() => {
     const handleGlobalKeys = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setShowAiModal(true);
+        setShowSearchModal(true);
       } else if (e.key === '?' && !['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) {
         setShowShortcutsModal(true);
       }
@@ -110,6 +108,8 @@ export default function Dashboard({
       setExpandedGroups((prev) => ({ ...prev, items: true }));
     } else if (activeTab === 'users' || activeTab.startsWith('users_')) {
       setExpandedGroups((prev) => ({ ...prev, users: true }));
+    } else if (activeTab === 'staff' || activeTab.startsWith('staff_')) {
+      setExpandedGroups((prev) => ({ ...prev, staff: true }));
     } else if (activeTab === 'inventory' || activeTab.startsWith('inv_') || isInvPath) {
       setExpandedGroups((prev) => ({ ...prev, inventory: true }));
     }
@@ -167,6 +167,9 @@ export default function Dashboard({
     }
     if (group.id === 'users') {
       return activeTab === 'users' || activeTab.startsWith('users_');
+    }
+    if (group.id === 'staff') {
+      return activeTab === 'staff' || activeTab.startsWith('staff_');
     }
     if (group.id === 'inventory') {
       const isInvPath = typeof window !== 'undefined' && [
@@ -252,6 +255,16 @@ export default function Dashboard({
       ),
     },
     {
+      id: 'tables',
+      label: 'Tables',
+      type: 'single',
+      icon: (
+        <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 10h16M6 10v8m12-8v8M9 14h6" />
+        </svg>
+      ),
+    },
+    {
       id: 'customers',
       label: 'Customers',
       type: 'single',
@@ -279,13 +292,17 @@ export default function Dashboard({
     },
     {
       id: 'staff',
-      label: 'Staff',
-      type: 'single',
+      label: 'Staff & Attendance',
+      type: 'expandable',
       icon: (
         <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V4a2 2 0 114 0v2m-4 0c0 1.105.895 2 2 2s2-.895 2-2m-7 8h10" />
         </svg>
       ),
+      subItems: [
+        { id: 'staff_list', subTab: 'list', label: 'Staff Roster' },
+        { id: 'staff_attendance', subTab: 'attendance', label: 'Attendance Management' },
+      ],
     },
  
     {
@@ -450,7 +467,6 @@ export default function Dashboard({
         activeTab={activeTab}
         onNavigateTab={onNavigateTab}
         onSwitchToPOS={onSwitchToPOS}
-        onOpenAi={() => setShowAiModal(true)}
         onOpenSearch={() => setShowSearchModal(true)}
         onOpenNotifications={() => setShowNotifModal(true)}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
@@ -1147,14 +1163,8 @@ export default function Dashboard({
   </div>
 
       {/* ============================================================== */}
-      {/* 6. ASK LIO AI COPILOT & SHORTCUTS MODALS                       */}
+      {/* 6. SHORTCUTS & UTILITY MODALS                                  */}
       {/* ============================================================== */}
-      <AskLioModal
-        isOpen={showAiModal}
-        onClose={() => setShowAiModal(false)}
-        stats={lStats}
-      />
-
       <KeyboardShortcutsModal
         isOpen={showShortcutsModal}
         onClose={() => setShowShortcutsModal(false)}

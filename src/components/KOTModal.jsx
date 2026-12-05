@@ -3,11 +3,25 @@ import { createPortal, flushSync } from 'react-dom';
 
 function KOTTicketContent({
   order,
+  kotOverride = null,
+  businessName = 'NexPOS',
   isReprint,
   formattedDate,
   formattedTime,
   totalItemCount,
 }) {
+  const kotItems = kotOverride?.items || order.items || [];
+  const kotNotes = kotOverride?.notes !== undefined ? kotOverride.notes : order.kitchenNotes;
+  const displayKotNumber =
+    kotOverride?.kotNumber ||
+    (Array.isArray(order.kotRecords) && order.kotRecords.length > 0
+      ? order.kotRecords[order.kotRecords.length - 1].kotNumber
+      : `KOT-${order.orderNumber}-1`);
+  const displayTable =
+    Array.isArray(order.tableNames) && order.tableNames.length > 1
+      ? order.tableNames.join(' + ')
+      : order.tableNumber || 'Table 1';
+
   return (
     <div data-template="kot">
       {/* Reprint Banner */}
@@ -20,14 +34,21 @@ function KOTTicketContent({
       {/* --- KITCHEN ORDER TICKET (KOT) --- */}
       <div>
         <div className="text-center">
-          <div className="text-xs font-bold tracking-widest text-slate-700">
-            KITCHEN ORDER TICKET
+          <div className="text-xs font-black tracking-wider uppercase text-black">
+            {businessName}
+          </div>
+          <div className="text-[11px] font-bold tracking-widest text-slate-700 mt-0.5">
+            {kotOverride ? 'ADDITIONAL KITCHEN ORDER TICKET' : 'KITCHEN ORDER TICKET'}
           </div>
           <div className="my-2 border-b border-dashed border-black" />
         </div>
 
         {/* KOT Meta */}
         <div className="flex flex-col gap-1 text-[11px]">
+          <div className="flex justify-between font-bold">
+            <span>KOT No:</span>
+            <span className="font-black">{displayKotNumber}</span>
+          </div>
           <div className="flex justify-between font-bold">
             <span>Order No:</span>
             <span className="text-xs font-black">{order.orderNumber}</span>
@@ -47,7 +68,7 @@ function KOTTicketContent({
             <span className="font-bold">Type:</span>
             <span className="font-black underline">
               {order.serviceType === 'Dine in'
-                ? `DINE IN (${order.tableNumber || 'Table 1'})`
+                ? `DINE IN (${displayTable})`
                 : 'TAKEAWAY'}
             </span>
           </div>
@@ -58,12 +79,6 @@ function KOTTicketContent({
           <div className="flex justify-between">
             <span>Time:</span>
             <span>{formattedTime}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="font-bold">Payment:</span>
-            <span>
-              {order.paymentMethod} (₹{order.total}) - PAID
-            </span>
           </div>
         </div>
 
@@ -77,7 +92,7 @@ function KOTTicketContent({
           </div>
           <div className="my-1.5 border-b border-dashed border-black" />
           <div className="flex flex-col gap-1.5">
-            {(order.items || []).map((item, idx) => (
+            {kotItems.map((item, idx) => (
               <div key={idx} className="thermal-item-row flex items-start text-xs">
                 <span className="w-10 shrink-0 font-black">{item.quantity} x</span>
                 <div className="flex-1 min-w-0">
@@ -98,10 +113,10 @@ function KOTTicketContent({
           </div>
         </div>
 
-        {order.kitchenNotes && (
+        {kotNotes && (
           <div className="mt-2.5 rounded border border-dashed border-black p-1.5 text-[11px]">
-            <span className="block font-bold">Kitchen Notes:</span>
-            <p>&ldquo;{order.kitchenNotes}&rdquo;</p>
+            <span className="block font-bold">Special Instructions:</span>
+            <p>&ldquo;{kotNotes}&rdquo;</p>
           </div>
         )}
 
@@ -175,16 +190,22 @@ function CustomerBillContent({
         {/* Order Meta */}
         <div className="py-2 border-b border-dashed border-black text-[10px] space-y-0.5">
           <div className="flex justify-between font-bold">
+            <span>Bill: {order.billNumber || `BILL-${order.orderNumber}`}</span>
             <span>Order: {order.orderNumber}</span>
+          </div>
+          <div className="flex justify-between font-bold">
             <span>
               {order.serviceType === 'Dine in'
-                ? `Dine in (${order.tableNumber || 'T-1'})`
+                ? `Dine in (${Array.isArray(order.tableNames) && order.tableNames.length > 1 ? order.tableNames.join(' + ') : (order.tableNumber || 'Table 1')})`
                 : 'Takeaway'}
             </span>
+            <span>{order.paymentMethod} ({order.paymentStatus === 'PENDING' ? 'UNPAID' : 'PAID'})</span>
           </div>
           <div className="flex justify-between text-gray-700">
             <span>{formattedDate}, {formattedTime}</span>
-            <span>{order.paymentMethod}</span>
+            {order.paymentMethod === 'Cash' && order.cashTendered ? (
+              <span>Tender: ₹{order.cashTendered} (Chg ₹{order.changeDue || 0})</span>
+            ) : null}
           </div>
           {showTokenOnReceipt && (
             <div className="mt-1.5 text-center bg-gray-100 py-1 font-black text-xs border border-gray-300">
@@ -260,16 +281,28 @@ function CustomerBillContent({
 
 export default function KOTModal({
   order,
+  kotOverride = null,
   settings = {},
   isReprint = false,
   autoPrint = false,
-  initialMode = 'kot',
+  initialMode = 'kot', // 'kot' | 'receipt' | 'both'
+  allowBillPrint = true,
+  allowKotPrint = true,
   onClose,
   onNewOrder,
 }) {
-  // Ticket preview & isolated print target: 'kot' | 'receipt'
-  const [ticketMode, setTicketMode] = useState(initialMode === 'receipt' ? 'receipt' : 'kot');
-  const [printMode, setPrintMode] = useState(initialMode === 'receipt' ? 'receipt' : 'kot');
+  // Ticket preview & isolated print target: 'kot' | 'receipt' | 'both'
+  const [ticketMode, setTicketMode] = useState(
+    initialMode === 'receipt' ? 'receipt' : 'kot'
+  );
+  const [printMode, setPrintMode] = useState(
+    initialMode === 'both' ? 'both' : initialMode === 'receipt' ? 'receipt' : 'kot'
+  );
+
+  useEffect(() => {
+    setTicketMode(initialMode === 'receipt' ? 'receipt' : 'kot');
+    setPrintMode(initialMode === 'both' ? 'both' : initialMode === 'receipt' ? 'receipt' : 'kot');
+  }, [initialMode, order?._id, kotOverride?.kotNumber]);
 
   const printRootRef = useRef(null);
   const isPrintingRef = useRef(false);
@@ -303,11 +336,11 @@ export default function KOTModal({
   // Measure receipt height at exact thermal width and configure @page dynamically
   const preparePrintDocument = useCallback(
     (targetMode) => {
-      const mode = targetMode === 'receipt' ? 'receipt' : 'kot';
+      const mode = targetMode === 'both' ? 'both' : targetMode === 'receipt' ? 'receipt' : 'kot';
 
       // Synchronously commit ONLY the target template into the isolated print portal
       flushSync(() => {
-        setTicketMode(mode);
+        if (mode !== 'both') setTicketMode(mode);
         setPrintMode(mode);
       });
 
@@ -428,21 +461,25 @@ export default function KOTModal({
   // Auto-open print dialog once when order is freshly confirmed
   useEffect(() => {
     if (!order || !autoPrint) return;
-    const orderKey = `${order._id || order.id || order.orderNumber || 'order'}_${isReprint ? 'reprint' : 'fresh'}`;
+    const kotSuffix = kotOverride?.kotNumber || initialMode;
+    const orderKey = `${order._id || order.id || order.orderNumber || 'order'}_${kotSuffix}_${isReprint ? 'reprint' : 'fresh'}`;
     if (autoPrintedOrderKeyRef.current === orderKey) return;
 
     const timer = setTimeout(() => {
       if (autoPrintedOrderKeyRef.current === orderKey) return;
       autoPrintedOrderKeyRef.current = orderKey;
-      triggerPrint('kot');
+      const targetAutoMode =
+        initialMode === 'both' ? 'both' : initialMode === 'receipt' ? 'receipt' : 'kot';
+      triggerPrint(targetAutoMode);
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [order, autoPrint, isReprint, triggerPrint]);
+  }, [order, kotOverride, autoPrint, isReprint, initialMode, triggerPrint]);
 
   if (!order) return null;
 
-  const formattedDate = new Date(order.createdAt || Date.now()).toLocaleDateString(
+  const kotSourceDate = kotOverride?.printedAt || order.createdAt || Date.now();
+  const formattedDate = new Date(kotSourceDate).toLocaleDateString(
     'en-IN',
     {
       day: '2-digit',
@@ -451,7 +488,7 @@ export default function KOTModal({
     }
   );
 
-  const formattedTime = new Date(order.createdAt || Date.now()).toLocaleTimeString(
+  const formattedTime = new Date(kotSourceDate).toLocaleTimeString(
     'en-IN',
     {
       hour: '2-digit',
@@ -461,7 +498,7 @@ export default function KOTModal({
     }
   );
 
-  const totalItemCount = (order.items || []).reduce(
+  const totalItemCount = (kotOverride?.items || order.items || []).reduce(
     (sum, item) => sum + (item.quantity || 1),
     0
   );
@@ -481,6 +518,8 @@ export default function KOTModal({
 
   const kotTemplateProps = {
     order,
+    kotOverride,
+    businessName,
     isReprint,
     formattedDate,
     formattedTime,
@@ -518,7 +557,16 @@ export default function KOTModal({
     typeof document !== 'undefined'
       ? createPortal(
           <div id="nexpos-print-root" ref={printRootRef} aria-hidden="true">
-            {printMode === 'kot' ? (
+            {printMode === 'both' ? (
+              <div
+                id="kot-and-bill-print-template"
+                className={`thermal-receipt-sheet ${thermalSizeClass} bg-white font-mono text-xs text-black leading-tight`}
+              >
+                <KOTTicketContent {...kotTemplateProps} />
+                <div style={{ pageBreakBefore: 'always', breakBefore: 'page', marginTop: '6mm', paddingTop: '4mm', borderTop: '1px dashed #000' }} />
+                <CustomerBillContent {...customerBillProps} />
+              </div>
+            ) : printMode === 'kot' ? (
               <div
                 id="kot-print-template"
                 className={`thermal-receipt-sheet ${thermalSizeClass} bg-white font-mono text-xs text-black leading-tight`}
@@ -571,8 +619,10 @@ export default function KOTModal({
               </button>
             </div>
 
-            {/* Ticket Type Switcher: KOT vs Customer Receipt */}
+            {/* Ticket Type Switcher: Respects Dine In vs Final Bill print separation */}
+            {(allowKotPrint || allowBillPrint) && (
             <div className="flex items-center rounded-md border border-slate-300 bg-white p-0.5 gap-1">
+              {allowKotPrint && (
               <button
                 type="button"
                 onClick={() => setTicketMode('kot')}
@@ -582,8 +632,10 @@ export default function KOTModal({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Kitchen Ticket (KOT)
+                {kotOverride ? 'New Items KOT' : 'Kitchen Ticket (KOT)'}
               </button>
+              )}
+              {allowBillPrint && (
               <button
                 type="button"
                 onClick={() => setTicketMode('receipt')}
@@ -595,7 +647,9 @@ export default function KOTModal({
               >
                 Customer Receipt ({paperSize})
               </button>
+              )}
             </div>
+            )}
           </div>
 
           {/* On-Screen Preview Section */}
@@ -614,25 +668,38 @@ export default function KOTModal({
 
           {/* Modal Actions: Dedicated KOT Print, Customer Bill Print, and Done */}
           <div className="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 p-3 no-print">
+            {allowKotPrint && (
             <button
               type="button"
               id="btn-print-kot"
-              className="flex-1 min-w-[115px] cursor-pointer h-8 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800 shadow-2xs"
+              className="flex-1 min-w-[115px] cursor-pointer h-9 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800 shadow-2xs"
               onClick={() => triggerPrint('kot')}
             >
               Print KOT
             </button>
+            )}
+            {allowBillPrint && (
             <button
               type="button"
               id="btn-print-customer-bill"
-              className="flex-1 min-w-[130px] cursor-pointer h-8 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition-colors hover:bg-orange-600 shadow-2xs"
+              className="flex-1 min-w-[130px] cursor-pointer h-9 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition-colors hover:bg-orange-600 shadow-2xs"
               onClick={() => triggerPrint('receipt')}
             >
               Print Customer Bill
             </button>
+            )}
+            {initialMode === 'both' && allowKotPrint && allowBillPrint && (
             <button
               type="button"
-              className="w-full sm:w-auto cursor-pointer h-8 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 shadow-2xs"
+              className="flex-1 min-w-[130px] cursor-pointer h-9 rounded-md bg-emerald-600 px-3 text-xs font-medium text-white transition-colors hover:bg-emerald-700 shadow-2xs"
+              onClick={() => triggerPrint('both')}
+            >
+              Print Both
+            </button>
+            )}
+            <button
+              type="button"
+              className="w-full sm:w-auto cursor-pointer h-9 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 shadow-2xs"
               onClick={onNewOrder || onClose}
             >
               Done / Next Order

@@ -24,3 +24,9 @@ body {
 input, textarea, select {
   user-select: text;
 }
+
+/* Smooth touchscreen tap ergonomics across POS controls */
+button, [role="button"], select, a {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
