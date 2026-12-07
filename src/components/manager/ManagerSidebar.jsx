@@ -56,21 +56,23 @@ export default function ManagerSidebar({
             <span className="flex-1">Dashboard</span>
           </button>
 
-          {/* 2. POS / Billing Shortcut */}
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="w-full cursor-pointer flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-slate-700 hover:bg-slate-100 font-medium transition-colors border border-slate-200 bg-slate-50/50"
-            title="Open Cashier POS"
-          >
-            <svg className="w-4 h-4 shrink-0 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            <span className="flex-1">POS / Register</span>
-            <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-medium">
-              Counter
-            </span>
-          </button>
+          {/* 2. POS / Billing Shortcut (Only shown if explicitly permitted) */}
+          {onSwitchToPOS && (
+            <button
+              type="button"
+              onClick={onSwitchToPOS}
+              className="w-full cursor-pointer flex items-center gap-2.5 rounded-md px-3 py-2 text-left text-slate-700 hover:bg-slate-100 font-medium transition-colors border border-slate-200 bg-slate-50/50"
+              title="Open Cashier POS"
+            >
+              <svg className="w-4 h-4 shrink-0 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              <span className="flex-1">POS / Register</span>
+              <span className="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded font-medium">
+                Counter
+              </span>
+            </button>
+          )}
 
           {/* 3. Orders */}
           <button
@@ -289,13 +291,15 @@ export default function ManagerSidebar({
 
       {/* Footer Profile & Actions */}
       <div className="pt-3 border-t border-slate-200 space-y-2">
-        <button
-          type="button"
-          onClick={onSwitchToPOS}
-          className="w-full cursor-pointer flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-slate-800"
-        >
-          <span>← Back to POS</span>
-        </button>
+        {onSwitchToPOS && (
+          <button
+            type="button"
+            onClick={onSwitchToPOS}
+            className="w-full cursor-pointer flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-slate-800"
+          >
+            <span>← Back to POS</span>
+          </button>
+        )}
 
         {/* Manager User Info */}
         <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 p-2">
@@ -363,13 +367,15 @@ export default function ManagerSidebar({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="cursor-pointer inline-flex items-center rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-2xs"
-          >
-            ← POS
-          </button>
+          {onSwitchToPOS && (
+            <button
+              type="button"
+              onClick={onSwitchToPOS}
+              className="cursor-pointer inline-flex items-center rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-2xs"
+            >
+              ← POS
+            </button>
+          )}
           <button
             type="button"
             onClick={onLogout}

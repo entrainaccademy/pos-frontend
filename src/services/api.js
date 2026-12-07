@@ -58,6 +58,25 @@ export async function loginAdmin({ email, password }) {
 }
 
 /**
+ * Validate active token & load live verified user role/permissions from backend DB
+ */
+export async function fetchCurrentAuthUser(token) {
+  if (!token) throw new Error('Authentication token required.');
+  const response = await fetch(`${API_BASE_URL}/auth/me`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success || !data.user) {
+    const err = new Error(data.error || 'Session invalid or expired.');
+    err.status = response.status;
+    throw err;
+  }
+  return data.user;
+}
+
+/**
  * Counter Manager Quick 4-Digit PIN Login
  */
 export async function verifyManagerPin(pin) {
@@ -149,9 +168,7 @@ export async function createOrder(orderPayload, token) {
     token ||
     (typeof window !== 'undefined'
       ? localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_superadmin_token')
+        localStorage.getItem('laban_waiter_token')
       : null);
 
   const headers = {
@@ -879,11 +896,54 @@ export async function createShop(shopData, token) {
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create shop');
   const shop = data.shop || data.data?.shop || data.data;
   const shopAdmin = data.shopAdmin || data.data?.shopAdmin;
+  const emailDelivery = data.emailDelivery || data.data?.emailDelivery || null;
   return {
     ...data,
     shop,
     shopAdmin,
+    emailDelivery,
   };
+}
+
+export async function resendShopRegistrationEmail(id, token) {
+  const response = await fetch(
+    `${API_BASE_URL}/superadmin/shops/${encodeURIComponent(id)}/resend-registration-email`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to resend registration email');
+  }
+  return data;
+}
+
+export async function verifyActivationToken(token) {
+  const response = await fetch(
+    `${API_BASE_URL}/auth/activate-account/verify?token=${encodeURIComponent(token)}`
+  );
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Invalid or expired activation link');
+  }
+  return data.account;
+}
+
+export async function completeAccountActivation(token, password) {
+  const response = await fetch(`${API_BASE_URL}/auth/activate-account`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, password }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to activate account');
+  }
+  return data;
 }
 
 export async function updateShop(id, shopData, token) {
@@ -934,6 +994,15 @@ export async function fetchShopPerformance(id, token) {
   });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load shop performance');
+  return data.data;
+}
+
+export async function fetchShopStaff(id, token) {
+  const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}/staff`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to load shop staff');
   return data.data;
 }
 

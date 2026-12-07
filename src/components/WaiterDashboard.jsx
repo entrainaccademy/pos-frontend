@@ -151,13 +151,15 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
-          >
-            Counter POS
-          </button>
+          {onSwitchToPOS && (
+            <button
+              type="button"
+              onClick={onSwitchToPOS}
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              Counter POS
+            </button>
+          )}
           <button
             type="button"
             onClick={onLogout}

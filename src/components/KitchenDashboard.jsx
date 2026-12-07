@@ -110,13 +110,15 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
             Refresh
           </button>
 
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
-          >
-            POS Register
-          </button>
+          {onSwitchToPOS && (
+            <button
+              type="button"
+              onClick={onSwitchToPOS}
+              className="rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+            >
+              POS Register
+            </button>
+          )}
 
           <button
             type="button"

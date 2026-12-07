@@ -154,17 +154,8 @@ export default function AdminDashboard({
           })}
         </nav>
 
-        {/* Right: Quick POS Switch, User Avatar, Sign Out */}
+        {/* Right: User Avatar, Sign Out */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onSwitchToPOS}
-            className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 h-8 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            title="Switch to Cashier POS Counter"
-          >
-            <span>Counter POS</span>
-          </button>
-
           <div
             className="h-8 w-8 rounded-full bg-linear-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-2xs"
             title={`${adminName} (${adminUser?.email || 'Admin'})`}
@@ -188,7 +179,6 @@ export default function AdminDashboard({
         <AdminSidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          onSwitchToPOS={onSwitchToPOS}
           adminUser={adminUser}
           onLogout={onLogout}
           mobileOpen={mobileOpen}
@@ -217,7 +207,7 @@ export default function AdminDashboard({
           )}
 
           {activeTab === 'tables' && (
-            <ManagerTables token={token} onSwitchToPOS={onSwitchToPOS} />
+            <ManagerTables token={token} />
           )}
 
           {activeTab === 'menu' && (

@@ -665,19 +665,21 @@ export default function Dashboard({
 
           {/* Bottom Utility Actions: POS Counter, Logout */}
           <div className="pt-2 border-t border-slate-200 flex flex-col gap-1 w-full">
-            <button
-              type="button"
-              onClick={onSwitchToPOS}
-              className={`w-full flex items-center gap-2.5 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer ${
-                isSidebarCollapsed ? 'h-9 w-9 justify-center p-0 mx-auto' : 'px-3 py-2'
-              }`}
-              title="Open POS Register Counter"
-            >
-              <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-              </svg>
-              {!isSidebarCollapsed && <span>Back to POS</span>}
-            </button>
+            {onSwitchToPOS && (
+              <button
+                type="button"
+                onClick={onSwitchToPOS}
+                className={`w-full flex items-center gap-2.5 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer ${
+                  isSidebarCollapsed ? 'h-9 w-9 justify-center p-0 mx-auto' : 'px-3 py-2'
+                }`}
+                title="Open POS Register Counter"
+              >
+                <svg className="w-4 h-4 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                </svg>
+                {!isSidebarCollapsed && <span>Back to POS</span>}
+              </button>
+            )}
 
             <button
               type="button"

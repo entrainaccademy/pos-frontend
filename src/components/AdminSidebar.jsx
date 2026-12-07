@@ -133,18 +133,20 @@ export default function AdminSidebar({
 
       {/* Bottom Footer Actions */}
       <div className="pt-3 border-t border-slate-200 space-y-2">
-        {/* Back to POS Button */}
-        <button
-          type="button"
-          onClick={onSwitchToPOS}
-          className="w-full cursor-pointer flex items-center justify-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
-          title="Return to Cashier POS counter"
-        >
-          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          <span>Back to POS</span>
-        </button>
+        {/* Back to POS Button (Only shown if explicitly permitted) */}
+        {onSwitchToPOS && (
+          <button
+            type="button"
+            onClick={onSwitchToPOS}
+            className="w-full cursor-pointer flex items-center justify-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800"
+            title="Return to Cashier POS counter"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+            </svg>
+            <span>Back to POS</span>
+          </button>
+        )}
 
         {/* Admin User Info & Logout */}
         <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 p-2">

@@ -10,6 +10,7 @@ import OrderSummary from './components/OrderSummary';
 import KOTModal from './components/KOTModal';
 import OrderHistoryModal from './components/OrderHistoryModal';
 import LoginPage from './components/LoginPage';
+import ActivateAccountPage from './components/ActivateAccountPage';
 import AddProductModal from './components/AddProductModal';
 import EditProductModal from './components/EditProductModal';
 import UpdateBillItemModal from './components/UpdateBillItemModal';
@@ -32,14 +33,16 @@ import {
   addItemsToOrder,
   fetchSavedOrders,
   fetchSettings,
+  fetchCurrentAuthUser,
   logoutWithAttendance,
 } from './services/api';
 import './App.css';
 
 // URL path parsing & routing helpers (/login, /superadmin, /admin, /manager, /waiter, /kitchen, /accountant, /inventory, /orders, /pos, /cashier)
-export function getInitialViewMode() {
-  if (typeof window === 'undefined') return 'login';
-  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+export function getInitialViewMode(pathname = typeof window !== 'undefined' ? window.location.pathname : '/') {
+  if (typeof window === 'undefined' && !pathname) return 'login';
+  const path = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  if (path === '/activate-account' || path.startsWith('/activate-account/')) return 'activate-account';
   if (path === '/login') return 'login';
   if (path === '/superadmin' || path.startsWith('/superadmin/')) return 'superadmin';
   if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
@@ -107,6 +110,8 @@ export function getInitialViewMode() {
 
 export function getCanonicalPath(mode) {
   switch (mode) {
+    case 'activate-account':
+      return '/activate-account';
     case 'login':
       return '/login';
     case 'superadmin':
@@ -134,6 +139,48 @@ export function getCanonicalPath(mode) {
     default:
       return '/login';
   }
+}
+
+export function getHomeModeForRole(role = '') {
+  switch (String(role || '').toLowerCase()) {
+    case 'superadmin':
+      return 'superadmin';
+    case 'admin':
+    case 'shopadmin':
+      return 'admin';
+    case 'manager':
+      return 'manager';
+    case 'waiter':
+      return 'waiter';
+    case 'kitchen':
+      return 'kitchen';
+    case 'accountant':
+      return 'accountant';
+    case 'inventory':
+      return 'inventory';
+    case 'cashier':
+      return 'pos';
+    default:
+      return 'login';
+  }
+}
+
+export function isRoleAllowedForMode(role = '', mode = '') {
+  if (mode === 'activate-account') return true;
+  const r = String(role || '').toLowerCase();
+  if (!r) return mode === 'login';
+  if (mode === 'login') return true;
+  if (['pos', 'orders', 'refund', 'table-select'].includes(mode)) {
+    return r === 'cashier';
+  }
+  if (mode === 'superadmin') return r === 'superadmin';
+  if (mode === 'admin') return r === 'admin' || r === 'shopadmin';
+  if (mode === 'manager') return ['manager', 'admin', 'shopadmin'].includes(r);
+  if (mode === 'waiter') return ['waiter', 'manager', 'admin', 'shopadmin'].includes(r);
+  if (mode === 'kitchen') return ['kitchen', 'manager', 'admin', 'shopadmin'].includes(r);
+  if (mode === 'accountant') return ['accountant', 'manager', 'admin', 'shopadmin'].includes(r);
+  if (mode === 'inventory') return ['inventory', 'manager', 'admin', 'shopadmin'].includes(r);
+  return false;
 }
 
 export default function App() {
@@ -326,6 +373,64 @@ export default function App() {
     superAdminToken ||
     null;
 
+  const [verifiedAuth, setVerifiedAuth] = useState({
+    token: null,
+    user: null,
+    isChecking: false,
+  });
+
+  const clearAllPortalAuthState = useCallback(() => {
+    setSuperAdminToken(null);
+    setSuperAdminUser(null);
+    setAdminToken(null);
+    setAdminUser(null);
+    setManagerToken(null);
+    setManagerUser(null);
+    setCashierToken(null);
+    setCashierUser(null);
+    setWaiterToken(null);
+    setWaiterUser(null);
+    setKitchenToken(null);
+    setKitchenUser(null);
+    setAccountantToken(null);
+    setAccountantUser(null);
+    setInventoryToken(null);
+    setInventoryUser(null);
+
+    try {
+      localStorage.removeItem('laban_superadmin_token');
+      localStorage.removeItem('laban_superadmin_user');
+      localStorage.removeItem('laban_admin_token');
+      localStorage.removeItem('laban_admin_user');
+      localStorage.removeItem('laban_manager_token');
+      localStorage.removeItem('laban_manager_user');
+      localStorage.removeItem('laban_cashier_token');
+      localStorage.removeItem('laban_cashier_user');
+      localStorage.removeItem('laban_waiter_token');
+      localStorage.removeItem('laban_waiter_user');
+      localStorage.removeItem('laban_kitchen_token');
+      localStorage.removeItem('laban_kitchen_user');
+      localStorage.removeItem('laban_accountant_token');
+      localStorage.removeItem('laban_accountant_user');
+      localStorage.removeItem('laban_inventory_token');
+      localStorage.removeItem('laban_inventory_user');
+    } catch {}
+  }, []);
+
+  const verifiedUser = useMemo(() => {
+    if (!activePortalToken) return null;
+    if (verifiedAuth.token === activePortalToken && verifiedAuth.user) {
+      return verifiedAuth.user;
+    }
+    if (verifiedAuth.isChecking) return null;
+    return activeUser;
+  }, [activePortalToken, verifiedAuth, activeUser]);
+
+  const verifiedRole = String(verifiedUser?.role || '').toLowerCase();
+  const isVerifyingInitialAuth = Boolean(
+    activePortalToken && verifiedAuth.token !== activePortalToken && verifiedAuth.isChecking
+  );
+
   // Store & Billing Settings
   const [settings, setSettings] = useState({
     businessName: 'NexPOS',
@@ -408,7 +513,47 @@ export default function App() {
     }
   }, []);
 
-  // Sync URL history on initial mount & listen to browser back/forward buttons
+  // Validate active token against backend database so stale or tampered localStorage roles are rejected
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!activePortalToken) {
+      setVerifiedAuth({ token: null, user: null, isChecking: false });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setVerifiedAuth((prev) => ({
+      token: prev.token === activePortalToken ? prev.token : null,
+      user: prev.token === activePortalToken ? prev.user : null,
+      isChecking: true,
+    }));
+
+    fetchCurrentAuthUser(activePortalToken)
+      .then((liveUser) => {
+        if (cancelled) return;
+        setVerifiedAuth({ token: activePortalToken, user: liveUser, isChecking: false });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err?.status === 401 || err?.status === 403) {
+          clearAllPortalAuthState();
+          setVerifiedAuth({ token: null, user: null, isChecking: false });
+          setViewMode('login');
+          window.history.replaceState({ mode: 'login' }, '', '/login');
+        } else {
+          // Offline / transient network fallback
+          setVerifiedAuth({ token: activePortalToken, user: null, isChecking: false });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePortalToken, clearAllPortalAuthState]);
+
+  // Sync URL history on initial mount & enforce backend-verified RBAC routes
   useEffect(() => {
     const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
     // Normalize user typos / aliases in address bar
@@ -419,6 +564,10 @@ export default function App() {
       path.startsWith('/cashir/')
     ) {
       window.history.replaceState({ mode: 'pos' }, '', '/cashier');
+    }
+
+    if (isVerifyingInitialAuth) {
+      return;
     }
 
     // Check if path is one of the dedicated inventory routes
@@ -456,8 +605,12 @@ export default function App() {
       '/support',
     ].includes(path);
 
-    // 1. Unauthenticated users: redirect any protected path directly to /login
-    if (!activeUser) {
+    // 1. Unauthenticated users: allow public /activate-account, redirect other protected paths to /login
+    if (!verifiedUser) {
+      if (path === '/activate-account' || path.startsWith('/activate-account/')) {
+        setViewMode('activate-account');
+        return;
+      }
       if (isInventoryPath || isItemPath || isAccountPath) {
         setActiveLoginRole('manager');
         try {
@@ -485,25 +638,23 @@ export default function App() {
         window.history.replaceState({ mode: 'login' }, '', '/login');
       }
     } else {
-      // 2. Authenticated user opening / or /login: redirect to their role's canonical dashboard or stored redirect
+      const homeMode = getHomeModeForRole(verifiedRole);
+      // 2. Authenticated user opening / or /login: redirect to their role's canonical dashboard (or permitted saved redirect)
       if (path === '/' || path === '/login') {
         const savedRedirect = sessionStorage.getItem('laban_redirect_after_login');
         if (savedRedirect) {
           sessionStorage.removeItem('laban_redirect_after_login');
-          window.history.replaceState({ mode: 'manager' }, '', savedRedirect);
-          setViewMode('manager');
-          return;
+          const savedMode = getInitialViewMode(savedRedirect);
+          if (isRoleAllowedForMode(verifiedRole, savedMode)) {
+            window.history.replaceState({ mode: savedMode }, '', savedRedirect);
+            setViewMode(savedMode);
+            return;
+          }
         }
-
-        const role = (activeUser.role || '').toLowerCase();
-        if (role === 'superadmin') navigateTo('superadmin', true);
-        else if (role === 'admin' || role === 'shopadmin') navigateTo('admin', true);
-        else if (role === 'manager') navigateTo('manager', true);
-        else if (role === 'waiter') navigateTo('waiter', true);
-        else if (role === 'kitchen') navigateTo('kitchen', true);
-        else if (role === 'accountant') navigateTo('accountant', true);
-        else if (role === 'inventory') navigateTo('inventory', true);
-        else navigateTo('pos', true);
+        navigateTo(homeMode, true);
+      } else if (!isRoleAllowedForMode(verifiedRole, viewMode)) {
+        // 3. Authenticated user attempting to access a route forbidden for their role: redirect to home dashboard
+        navigateTo(homeMode, true);
       }
     }
 
@@ -514,7 +665,7 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [activeUser, navigateTo]);
+  }, [verifiedUser, verifiedRole, viewMode, isVerifyingInitialAuth, navigateTo]);
 
   // --- Open Bills State (Hold, Switch, Merge) ---
   const [openBills, setOpenBills] = useState(() => {
@@ -755,18 +906,12 @@ export default function App() {
 
   // Portal Auth Handlers (Super Admin, Shop Admin, Manager, Cashier, Waiter, Kitchen, Accountant, Inventory)
   const handleAdminLoginSuccess = (token, user, role) => {
-    const rawRole = (role || user?.role || '').toLowerCase();
-    let resolvedRole = rawRole;
-    if (!resolvedRole) {
-      if (user?.email?.toLowerCase().includes('superadmin')) resolvedRole = 'superadmin';
-      else if (user?.email?.toLowerCase().includes('admin')) resolvedRole = 'admin';
-      else if (user?.email?.toLowerCase().includes('manager')) resolvedRole = 'manager';
-      else if (user?.email?.toLowerCase().includes('waiter')) resolvedRole = 'waiter';
-      else if (user?.email?.toLowerCase().includes('kitchen')) resolvedRole = 'kitchen';
-      else if (user?.email?.toLowerCase().includes('accountant')) resolvedRole = 'accountant';
-      else if (user?.email?.toLowerCase().includes('inventory')) resolvedRole = 'inventory';
-      else resolvedRole = 'cashier';
-    }
+    const rawRole = (user?.role || role || '').toLowerCase();
+    const resolvedRole = rawRole || 'cashier';
+
+    // Clear previous session tokens so role switching never leaves colliding credentials
+    clearAllPortalAuthState();
+    setVerifiedAuth({ token, user: { ...user, role: resolvedRole }, isChecking: false });
 
     if (resolvedRole === 'superadmin') {
       setSuperAdminToken(token);
@@ -832,39 +977,8 @@ export default function App() {
       } catch {}
     }
 
-    setSuperAdminToken(null);
-    setSuperAdminUser(null);
-    setAdminToken(null);
-    setAdminUser(null);
-    setManagerToken(null);
-    setManagerUser(null);
-    setCashierToken(null);
-    setCashierUser(null);
-    setWaiterToken(null);
-    setWaiterUser(null);
-    setKitchenToken(null);
-    setKitchenUser(null);
-    setAccountantToken(null);
-    setAccountantUser(null);
-    setInventoryToken(null);
-    setInventoryUser(null);
-
-    localStorage.removeItem('laban_superadmin_token');
-    localStorage.removeItem('laban_superadmin_user');
-    localStorage.removeItem('laban_admin_token');
-    localStorage.removeItem('laban_admin_user');
-    localStorage.removeItem('laban_manager_token');
-    localStorage.removeItem('laban_manager_user');
-    localStorage.removeItem('laban_cashier_token');
-    localStorage.removeItem('laban_cashier_user');
-    localStorage.removeItem('laban_waiter_token');
-    localStorage.removeItem('laban_waiter_user');
-    localStorage.removeItem('laban_kitchen_token');
-    localStorage.removeItem('laban_kitchen_user');
-    localStorage.removeItem('laban_accountant_token');
-    localStorage.removeItem('laban_accountant_user');
-    localStorage.removeItem('laban_inventory_token');
-    localStorage.removeItem('laban_inventory_user');
+    clearAllPortalAuthState();
+    setVerifiedAuth({ token: null, user: null, isChecking: false });
 
     setProducts([]);
     setRecipes([]);
@@ -914,66 +1028,51 @@ export default function App() {
 
   const handleNavigateRail = (view) => {
     if (view === 'superadmin') {
-      if (superAdminToken || activeUser?.role === 'superadmin') {
+      if (verifiedRole === 'superadmin') {
         navigateTo('superadmin');
       } else {
         alert('Access restricted: Super Admin platform credentials required.');
       }
       return;
     }
-    if (view === 'pos') {
-      navigateTo('pos');
-      return;
-    }
-    if (view === 'orders') {
-      navigateTo('orders');
-      return;
-    }
-    if (view === 'refund') {
-      navigateTo('refund');
-      return;
-    }
-    if (view === 'table-select') {
-      navigateTo('table-select');
+    if (['pos', 'orders', 'refund', 'table-select'].includes(view)) {
+      if (verifiedRole !== 'cashier') {
+        alert('Access restricted: Only Cashier accounts can access Counter POS.');
+        navigateTo(getHomeModeForRole(verifiedRole), true);
+        return;
+      }
+      navigateTo(view);
       return;
     }
     if (view === 'menu') {
+      if (verifiedRole !== 'cashier') {
+        alert('Access restricted: Only Cashier accounts can open POS counter menu.');
+        return;
+      }
       handleOpenMenuManagement();
       return;
     }
     if (view === 'manager') {
-      if (managerToken || ['manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
+      if (['manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
         navigateTo('manager');
       } else {
         alert('Access restricted: Cashier accounts cannot open the Manager Portal.');
       }
       return;
     }
-    if (view === 'waiter') {
-      navigateTo('waiter');
-      return;
-    }
-    if (view === 'kitchen') {
-      navigateTo('kitchen');
-      return;
-    }
-    if (view === 'accountant') {
-      navigateTo('accountant');
-      return;
-    }
-    if (view === 'inventory') {
-      navigateTo('inventory');
+    if (view === 'waiter' || view === 'kitchen' || view === 'accountant' || view === 'inventory') {
+      if (isRoleAllowedForMode(verifiedRole, view)) {
+        navigateTo(view);
+      } else {
+        alert('Access restricted for your account role.');
+      }
       return;
     }
     if (view === 'admin' || view === 'overview') {
-      if (cashierToken && !adminToken && !['admin', 'shopadmin'].includes(activeUser?.role)) {
-        alert('Access restricted: Cashier accounts cannot open the Admin Portal.');
-        return;
-      }
-      if (adminToken || ['admin', 'shopadmin'].includes(activeUser?.role)) {
+      if (['admin', 'shopadmin'].includes(verifiedRole)) {
         setAdminInitialTab('overview');
         navigateTo('admin');
-      } else if (managerToken) {
+      } else if (verifiedRole === 'manager') {
         navigateTo('manager');
       } else {
         alert('Access restricted: Shop Administrator permissions required.');
@@ -981,14 +1080,10 @@ export default function App() {
       return;
     }
     if (view === 'settings') {
-      if (cashierToken && !adminToken && !['admin', 'shopadmin'].includes(activeUser?.role)) {
-        alert('Access restricted: Cashier accounts cannot open Settings.');
-        return;
-      }
-      if (adminToken || ['admin', 'shopadmin'].includes(activeUser?.role)) {
+      if (['admin', 'shopadmin'].includes(verifiedRole)) {
         setAdminInitialTab('settings');
         navigateTo('admin');
-      } else if (managerToken) {
+      } else if (verifiedRole === 'manager') {
         navigateTo('manager');
       } else {
         alert('Access restricted: Shop Administrator permissions required.');
@@ -1470,14 +1565,71 @@ export default function App() {
   };
 
   // =============================================================
+  // 0. PUBLIC ACCOUNT ACTIVATION ROUTE (/activate-account?token=...)
+  // =============================================================
+  if (viewMode === 'activate-account') {
+    return <ActivateAccountPage onGoToLogin={() => navigateTo('login', true)} />;
+  }
+
+  // =============================================================
+  // 0. SESSION VERIFICATION GATE (Prevents rendering protected routes before backend role validation)
+  // =============================================================
+  if (isVerifyingInitialAuth) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-700 font-sans antialiased">
+        <div className="inline-block h-7 w-7 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
+        <p className="mt-3 text-xs font-medium text-slate-500">Verifying account permissions...</p>
+      </div>
+    );
+  }
+
+  // =============================================================
   // 1. FULL-SCREEN LOGIN PAGE (Unauthenticated Users or /login)
   // =============================================================
-  if (!activeUser || viewMode === 'login') {
+  if (!verifiedUser || viewMode === 'login') {
     return (
       <LoginPage
         initialRole={activeLoginRole}
         onLoginSuccess={handleAdminLoginSuccess}
       />
+    );
+  }
+
+  // =============================================================
+  // 2. STRICT ROLE-BASED ROUTE GUARD
+  // =============================================================
+  if (!isRoleAllowedForMode(verifiedRole, viewMode)) {
+    const safeHomeMode = getHomeModeForRole(verifiedRole);
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
+        <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-rose-50 text-rose-600 border border-rose-200 mb-3">
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Access Restricted</h2>
+          <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
+            Your role ({verifiedRole || 'unknown'}) does not have permission to access this page.
+          </p>
+          <div className="mt-5 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => navigateTo(safeHomeMode, true)}
+              className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
+            >
+              Go to My Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              Sign Out / Switch Account
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -1504,7 +1656,7 @@ export default function App() {
             onNavigate={handleNavigateRail}
             onOpenHistory={() => navigateTo('orders')}
             onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={activeUser}
+            currentUser={verifiedUser}
             isSuperAdminLoggedIn={!!superAdminToken}
             superAdminUser={superAdminUser}
             isAdminLoggedIn={!!adminToken}
@@ -1597,7 +1749,7 @@ export default function App() {
             onNavigate={handleNavigateRail}
             onOpenHistory={() => navigateTo('orders')}
             onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={activeUser}
+            currentUser={verifiedUser}
             isSuperAdminLoggedIn={!!superAdminToken}
             superAdminUser={superAdminUser}
             isAdminLoggedIn={!!adminToken}
@@ -1717,7 +1869,7 @@ export default function App() {
             onNavigate={handleNavigateRail}
             onOpenHistory={() => navigateTo('orders')}
             onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={activeUser}
+            currentUser={verifiedUser}
             isSuperAdminLoggedIn={!!superAdminToken}
             superAdminUser={superAdminUser}
             isAdminLoggedIn={!!adminToken}
@@ -1762,45 +1914,15 @@ export default function App() {
 
   // Render Manager Dashboard View (/manager or /maneger)
   if (viewMode === 'manager') {
-    if (!managerToken && !adminToken && !['manager', 'admin', 'shopadmin', 'cashier'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Store Manager Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Access restricted: Your account ({activeUser?.role}) does not have permission to view store manager operations.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
         <ManagerDashboard
-          managerUser={managerUser || activeUser}
-          token={managerToken || adminToken || cashierToken || superAdminToken || 'local_counter_manager_1234'}
+          managerUser={verifiedUser}
+          token={managerToken || adminToken}
           products={products}
           onProductCreated={handleProductCreated}
           onProductUpdated={handleProductUpdated}
@@ -1808,7 +1930,6 @@ export default function App() {
             loadBackendRecipes();
             loadBackendProducts();
           }}
-          onSwitchToPOS={() => navigateTo('pos')}
           onLogout={handleLogout}
           onSettingsSaved={(newSettings) => setSettings((prev) => ({ ...prev, ...newSettings }))}
           onReprintOrder={(order) => {
@@ -1842,44 +1963,14 @@ export default function App() {
 
   // Render Platform Super Admin Dashboard View (/superadmin)
   if (viewMode === 'superadmin') {
-    if (!superAdminToken && activeUser?.role !== 'superadmin') {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Platform Super Admin Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed font-medium">
-              Access restricted: Master platform credentials required to view global shops and consolidated reports.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (verifiedRole !== 'superadmin') {
+      return null;
     }
 
     return (
       <SuperAdminDashboard
         token={superAdminToken}
-        user={superAdminUser || activeUser}
+        user={verifiedUser}
         onLogout={handleLogout}
       />
     );
@@ -1887,44 +1978,14 @@ export default function App() {
 
   // Render Admin Dashboard View (/admin)
   if (viewMode === 'admin') {
-    if (!adminToken && !['admin', 'shopadmin'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Shop Admin Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Access restricted: Shop Administrator permissions required to manage products, staff, and store settings.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
         <AdminDashboard
-          adminUser={adminUser || activeUser}
+          adminUser={verifiedUser}
           token={adminToken}
           products={products}
           onProductCreated={handleProductCreated}
@@ -1933,7 +1994,6 @@ export default function App() {
             loadBackendRecipes();
             loadBackendProducts();
           }}
-          onSwitchToPOS={() => navigateTo('pos')}
           onLogout={handleLogout}
           onSettingsSaved={(newSettings) => setSettings(newSettings)}
           onReprintOrder={(order) => {
@@ -1967,45 +2027,15 @@ export default function App() {
 
   // Render Waiter Dashboard View (/waiter)
   if (viewMode === 'waiter') {
-    if (!waiterToken && !['waiter', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Waiter Floor Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Access restricted: Waiter account required to access table floor occupancy and take orders.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['waiter', 'manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <WaiterDashboard
-        user={waiterUser || activeUser}
+        user={verifiedUser}
+        token={waiterToken || managerToken || adminToken}
         products={products}
-        onSwitchToPOS={() => navigateTo('pos')}
         onLogout={handleLogout}
         onSendKOT={(order) => {
           setActiveKOTOrder(order);
@@ -2017,44 +2047,14 @@ export default function App() {
 
   // Render Kitchen Staff Dashboard View (/kitchen)
   if (viewMode === 'kitchen') {
-    if (!kitchenToken && !['kitchen', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-900 p-4 text-slate-100 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-slate-800 p-6 shadow-xs border border-slate-700 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-700 text-slate-300 border border-slate-600 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-white">NexPOS Kitchen Display System (KDS)</h2>
-            <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-              Access restricted: Kitchen Staff permissions required to view live ticket orders.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-700 bg-slate-800 text-xs font-medium text-slate-300 hover:bg-slate-700 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['kitchen', 'manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <KitchenDashboard
-        user={kitchenUser || activeUser}
-        onSwitchToPOS={() => navigateTo('pos')}
+        user={verifiedUser}
+        token={kitchenToken || managerToken || adminToken}
         onLogout={handleLogout}
       />
     );
@@ -2062,45 +2062,15 @@ export default function App() {
 
   // Render Accountant Financial Dashboard View (/accountant)
   if (viewMode === 'accountant') {
-    if (!accountantToken && !['accountant', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Accountant Financial Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Access restricted: Accountant credentials required to view ledger and revenue analytics.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['accountant', 'manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <AccountantDashboard
-        user={accountantUser || activeUser}
+        user={verifiedUser}
+        token={accountantToken || managerToken || adminToken}
         orders={orderHistory}
-        onSwitchToPOS={() => navigateTo('pos')}
         onLogout={handleLogout}
       />
     );
@@ -2108,54 +2078,24 @@ export default function App() {
 
   // Render Inventory Manager Dashboard View (/inventory)
   if (viewMode === 'inventory') {
-    if (!inventoryToken && !['inventory', 'manager', 'admin', 'shopadmin'].includes(activeUser?.role)) {
-      return (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-4 text-slate-800 font-sans antialiased">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xs border border-slate-200 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-slate-100 text-slate-600 border border-slate-200 mb-3">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">NexPOS Inventory Management Portal</h2>
-            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Access restricted: Inventory Manager permissions required to view and adjust stock levels.
-            </p>
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => navigateTo('pos')}
-                className="w-full h-8 rounded-md bg-orange-500 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
-              >
-                Return to Workspace
-              </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="w-full h-8 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-              >
-                Sign Out / Switch Account
-              </button>
-            </div>
-          </div>
-        </div>
-      );
+    if (!['inventory', 'manager', 'admin', 'shopadmin'].includes(verifiedRole)) {
+      return null;
     }
 
     return (
       <InventoryDashboard
-        user={inventoryUser || activeUser}
+        user={verifiedUser}
+        token={inventoryToken || managerToken || adminToken}
         products={products}
-        onSwitchToPOS={() => navigateTo('pos')}
         onLogout={handleLogout}
         onProductUpdated={handleProductUpdated}
       />
     );
   }
 
-  // Guard POS Billing Screen: Non-counter operational staff should be redirected to their workspace
-  if (['waiter', 'kitchen', 'accountant', 'inventory'].includes(activeUser?.role)) {
-    navigateTo(activeUser.role, true);
+  // Strict Cashier-only Gate for Counter POS Billing Screen
+  if (verifiedRole !== 'cashier') {
+    navigateTo(getHomeModeForRole(verifiedRole), true);
     return null;
   }
 
@@ -2312,7 +2252,7 @@ export default function App() {
           onNavigate={handleNavigateRail}
           onOpenHistory={handleOpenHistoryModal}
           onOpenMenuManagement={handleOpenMenuManagement}
-          currentUser={activeUser}
+          currentUser={verifiedUser}
           isSuperAdminLoggedIn={!!superAdminToken}
           superAdminUser={superAdminUser}
           isAdminLoggedIn={!!adminToken}
