@@ -743,9 +743,11 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                       setFormData({
                         ...formData,
                         role: r,
-                        jobRole: r === 'admin' ? 'Administrator' : r === 'manager' ? 'Store Manager' : 'Counter Cashier',
+                        jobRole: r === 'admin' ? 'Administrator' : r === 'manager' ? 'Store Manager' : r === 'accountant' ? 'Accountant' : 'Counter Cashier',
                         canEditPrices: r === 'manager' || r === 'admin',
                         canApproveRefunds: r === 'manager' || r === 'admin',
+                        canManageExpenses: r === 'manager' || r === 'admin' || r === 'accountant',
+                        canManageStaff: r === 'manager' || r === 'admin',
                       });
                     }}
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
