@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { verifyActivationToken, completeAccountActivation } from '../services/api';
+import {
+  verifyActivationToken,
+  completeAccountActivation,
+  verifyPasswordResetToken,
+  confirmPasswordReset,
+} from '../services/api';
 
-export default function ActivateAccountPage({ onGoToLogin }) {
+export default function ActivateAccountPage({ mode = 'activate', onGoToLogin }) {
+  const isReset = mode === 'reset';
   const [token] = useState(() => {
     if (typeof window === 'undefined') return '';
     return new URLSearchParams(window.location.search).get('token') || '';
@@ -16,19 +22,24 @@ export default function ActivateAccountPage({ onGoToLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
-  const [isActivated, setIsActivated] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     if (!token) {
       setIsVerifying(false);
-      setVerifyError('Missing activation token. Please use the exact link sent to your email.');
+      setVerifyError(
+        isReset
+          ? 'Missing password reset token. Please use the exact link sent to your email.'
+          : 'Missing activation token. Please use the exact link sent to your email.'
+      );
       return () => {
         cancelled = true;
       };
     }
 
-    verifyActivationToken(token)
+    const verifyFn = isReset ? verifyPasswordResetToken : verifyActivationToken;
+    verifyFn(token)
       .then((account) => {
         if (cancelled) return;
         setAccountInfo(account);
@@ -36,7 +47,7 @@ export default function ActivateAccountPage({ onGoToLogin }) {
       })
       .catch((err) => {
         if (cancelled) return;
-        setVerifyError(err.message || 'Invalid or expired activation link.');
+        setVerifyError(err.message || (isReset ? 'Invalid or expired password reset link.' : 'Invalid or expired activation link.'));
       })
       .finally(() => {
         if (!cancelled) setIsVerifying(false);
@@ -45,7 +56,7 @@ export default function ActivateAccountPage({ onGoToLogin }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, isReset]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -62,10 +73,16 @@ export default function ActivateAccountPage({ onGoToLogin }) {
 
     setIsSubmitting(true);
     try {
-      await completeAccountActivation(token, password);
-      setIsActivated(true);
+      if (isReset) {
+        await confirmPasswordReset(token, password);
+      } else {
+        await completeAccountActivation(token, password);
+      }
+      setIsCompleted(true);
     } catch (err) {
-      setSubmitError(err.message || 'Could not activate account. Please try again.');
+      setSubmitError(
+        err.message || (isReset ? 'Could not reset password. Please try again.' : 'Could not activate account. Please try again.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -82,7 +99,9 @@ export default function ActivateAccountPage({ onGoToLogin }) {
             </div>
             <div>
               <span className="text-sm font-bold text-slate-900">NexPOS</span>
-              <p className="text-[10px] text-slate-500">Shop Account Activation</p>
+              <p className="text-[10px] text-slate-500">
+                {isReset ? 'Password Reset' : 'Shop Account Activation'}
+              </p>
             </div>
           </div>
           <button
@@ -101,7 +120,9 @@ export default function ActivateAccountPage({ onGoToLogin }) {
           {isVerifying ? (
             <div className="py-10 text-center">
               <div className="inline-block h-7 w-7 animate-spin rounded-full border-2 border-orange-500 border-t-transparent" />
-              <p className="mt-3 text-xs font-medium text-slate-500">Verifying activation link...</p>
+              <p className="mt-3 text-xs font-medium text-slate-500">
+                {isReset ? 'Verifying reset link...' : 'Verifying activation link...'}
+              </p>
             </div>
           ) : verifyError ? (
             <div className="space-y-4 text-center">
@@ -111,7 +132,9 @@ export default function ActivateAccountPage({ onGoToLogin }) {
                 </svg>
               </div>
               <div>
-                <h1 className="text-base font-bold text-slate-900">Activation Link Unavailable</h1>
+                <h1 className="text-base font-bold text-slate-900">
+                  {isReset ? 'Password Reset Link Unavailable' : 'Activation Link Unavailable'}
+                </h1>
                 <p className="mt-1.5 text-xs text-rose-700 leading-relaxed">{verifyError}</p>
               </div>
               <button
@@ -122,7 +145,7 @@ export default function ActivateAccountPage({ onGoToLogin }) {
                 Return to Sign In
               </button>
             </div>
-          ) : isActivated ? (
+          ) : isCompleted ? (
             <div className="space-y-4 text-center">
               <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 border border-emerald-200">
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -130,9 +153,11 @@ export default function ActivateAccountPage({ onGoToLogin }) {
                 </svg>
               </div>
               <div>
-                <h1 className="text-lg font-bold text-slate-900">Shop Account Activated</h1>
+                <h1 className="text-lg font-bold text-slate-900">
+                  {isReset ? 'Password Reset Successfully' : 'Shop Account Activated'}
+                </h1>
                 <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
-                  Your password has been saved for <span className="font-semibold text-slate-900">{accountInfo?.email}</span>. You can now access <span className="font-semibold text-slate-900">{accountInfo?.shopName}</span>.
+                  Your new password has been saved for <span className="font-semibold text-slate-900">{accountInfo?.email}</span>. You can now sign in to <span className="font-semibold text-slate-900">{accountInfo?.shopName || 'NexPOS'}</span>.
                 </p>
               </div>
               <button
@@ -146,24 +171,36 @@ export default function ActivateAccountPage({ onGoToLogin }) {
           ) : (
             <div className="space-y-4">
               <div>
-                <h1 className="text-lg font-bold text-slate-900 tracking-tight">Set Your Shop Admin Password</h1>
+                <h1 className="text-lg font-bold text-slate-900 tracking-tight">
+                  {isReset ? 'Reset Your NexPOS Password' : 'Set Your Shop Admin Password'}
+                </h1>
                 <p className="text-xs text-slate-500 mt-1">
-                  Complete account setup to activate your store dashboard.
+                  {isReset
+                    ? 'Enter a new secure password for your account.'
+                    : 'Complete account setup to activate your store dashboard.'}
                 </p>
               </div>
 
               {accountInfo && (
                 <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Shop:</span>
-                    <span className="font-semibold text-slate-900">{accountInfo.shopName}</span>
+                    <span className="text-slate-500">Store / Scope:</span>
+                    <span className="font-semibold text-slate-900">{accountInfo.shopName || 'NexPOS'}</span>
                   </div>
+                  {accountInfo.tenantId && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Shop ID:</span>
+                      <span className="font-mono text-purple-700 font-medium">{accountInfo.tenantId}</span>
+                    </div>
+                  )}
+                  {accountInfo.role && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Role:</span>
+                      <span className="font-medium text-slate-800 capitalize">{accountInfo.role}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Shop ID:</span>
-                    <span className="font-mono text-purple-700 font-medium">{accountInfo.tenantId}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Admin:</span>
+                    <span className="text-slate-500">Account:</span>
                     <span className="font-medium text-slate-800">{accountInfo.name} ({accountInfo.email})</span>
                   </div>
                 </div>
@@ -216,7 +253,9 @@ export default function ActivateAccountPage({ onGoToLogin }) {
                   disabled={isSubmitting}
                   className="w-full h-9 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Activating Account...' : 'Set Password & Activate Account'}
+                  {isSubmitting
+                    ? (isReset ? 'Updating Password...' : 'Activating Account...')
+                    : (isReset ? 'Set New Password' : 'Set Password & Activate Account')}
                 </button>
               </form>
             </div>

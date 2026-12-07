@@ -43,6 +43,7 @@ export function getInitialViewMode(pathname = typeof window !== 'undefined' ? wi
   if (typeof window === 'undefined' && !pathname) return 'login';
   const path = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
   if (path === '/activate-account' || path.startsWith('/activate-account/')) return 'activate-account';
+  if (path === '/reset-password' || path.startsWith('/reset-password/')) return 'reset-password';
   if (path === '/login') return 'login';
   if (path === '/superadmin' || path.startsWith('/superadmin/')) return 'superadmin';
   if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
@@ -112,6 +113,8 @@ export function getCanonicalPath(mode) {
   switch (mode) {
     case 'activate-account':
       return '/activate-account';
+    case 'reset-password':
+      return '/reset-password';
     case 'login':
       return '/login';
     case 'superadmin':
@@ -166,7 +169,7 @@ export function getHomeModeForRole(role = '') {
 }
 
 export function isRoleAllowedForMode(role = '', mode = '') {
-  if (mode === 'activate-account') return true;
+  if (mode === 'activate-account' || mode === 'reset-password') return true;
   const r = String(role || '').toLowerCase();
   if (!r) return mode === 'login';
   if (mode === 'login') return true;
@@ -605,10 +608,14 @@ export default function App() {
       '/support',
     ].includes(path);
 
-    // 1. Unauthenticated users: allow public /activate-account, redirect other protected paths to /login
+    // 1. Unauthenticated users: allow public /activate-account & /reset-password, redirect other protected paths to /login
     if (!verifiedUser) {
       if (path === '/activate-account' || path.startsWith('/activate-account/')) {
         setViewMode('activate-account');
+        return;
+      }
+      if (path === '/reset-password' || path.startsWith('/reset-password/')) {
+        setViewMode('reset-password');
         return;
       }
       if (isInventoryPath || isItemPath || isAccountPath) {
@@ -1565,10 +1572,13 @@ export default function App() {
   };
 
   // =============================================================
-  // 0. PUBLIC ACCOUNT ACTIVATION ROUTE (/activate-account?token=...)
+  // 0. PUBLIC ACCOUNT ACTIVATION & PASSWORD RESET ROUTES
   // =============================================================
   if (viewMode === 'activate-account') {
-    return <ActivateAccountPage onGoToLogin={() => navigateTo('login', true)} />;
+    return <ActivateAccountPage mode="activate" onGoToLogin={() => navigateTo('login', true)} />;
+  }
+  if (viewMode === 'reset-password') {
+    return <ActivateAccountPage mode="reset" onGoToLogin={() => navigateTo('login', true)} />;
   }
 
   // =============================================================

@@ -946,6 +946,30 @@ export async function completeAccountActivation(token, password) {
   return data;
 }
 
+export async function verifyPasswordResetToken(token) {
+  const response = await fetch(
+    `${API_BASE_URL}/auth/reset-password/verify?token=${encodeURIComponent(token)}`
+  );
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Invalid or expired password reset link');
+  }
+  return data.account;
+}
+
+export async function confirmPasswordReset(token, password) {
+  const response = await fetch(`${API_BASE_URL}/auth/reset-password/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, password }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Failed to reset password');
+  }
+  return data;
+}
+
 export async function updateShop(id, shopData, token) {
   const response = await fetch(`${API_BASE_URL}/superadmin/shops/${id}`, {
     method: 'PUT',

@@ -287,7 +287,11 @@ export default function LoginPage({ onLoginSuccess }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsResetMode(false)}
+                  onClick={() => {
+                    setIsResetMode(false);
+                    setErrorMsg(null);
+                    setResetSuccessMsg(null);
+                  }}
                   className="h-8 px-3 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs transition-colors cursor-pointer"
                 >
                   Back
