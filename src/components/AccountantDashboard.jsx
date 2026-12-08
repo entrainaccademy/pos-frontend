@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { fetchSavedOrders, fetchManagerExpenses, fetchManagerStats } from '../services/api';
 
-export default function AccountantDashboard({ user, token, onLogout, onSwitchToPOS }) {
+export default function AccountantDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [stats, setStats] = useState(null);
@@ -82,6 +82,15 @@ export default function AccountantDashboard({ user, token, onLogout, onSwitchToP
               className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
             >
               POS Register
+            </button>
+          )}
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              My Profile
             </button>
           )}
           <button

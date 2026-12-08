@@ -20,6 +20,7 @@ export default function AdminDashboard({
   onProductUpdated,
   onSwitchToPOS,
   onLogout,
+  onOpenProfile,
   onReprintOrder,
   onSettingsSaved,
   initialTab = 'overview',
@@ -86,19 +87,9 @@ export default function AdminDashboard({
       .join('')
       .toUpperCase() || 'AD';
 
-  const topTabs = [
-    { id: 'overview', label: 'Dashboard' },
-    { id: 'orders', label: 'Orders' },
-    { id: 'tables', label: 'Tables' },
-    { id: 'menu', label: 'Menu' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'users', label: 'Users' },
-    { id: 'settings', label: 'Settings' },
-  ];
-
   return (
     <div className="min-h-screen bg-[#F4F5F7] flex flex-col text-slate-800 font-sans antialiased">
-      {/* Matching Top Navigation Bar (Text-only NexPOS Wordmark + Pill Navigation) */}
+      {/* Top Header Bar */}
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-slate-200/80 bg-white px-4 sm:px-6 py-2.5 shadow-2xs">
         {/* Left: Mobile Sidebar Toggle + NexPOS Wordmark Only (No Icon Box) */}
         <div className="flex items-center gap-3">
@@ -130,46 +121,34 @@ export default function AdminDashboard({
           </button>
         </div>
 
-        {/* Center: Segmented Pill Navigation */}
-        <nav className="hidden md:flex items-center gap-1 p-1 rounded-full border bg-slate-100/90 border-slate-200/70">
-          {topTabs.map((t) => {
-            const isTabActive = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer relative ${
-                  isTabActive
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <span>{t.label}</span>
-                {isTabActive && (
-                  <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-3.5 h-0.5 bg-orange-500 rounded-full" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Right: User Avatar, Sign Out */}
+        {/* Right: User Avatar, Profile Icon, Sign Out Icon */}
         <div className="flex items-center gap-2">
-          <div
-            className="h-8 w-8 rounded-full bg-linear-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs flex items-center justify-center shadow-2xs"
-            title={`${adminName} (${adminUser?.email || 'Admin'})`}
-          >
-            {adminInitials}
-          </div>
+        
+
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="cursor-pointer flex h-8 w-8 items-center justify-center rounded-full  border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              aria-label="My Profile"
+              title="My Profile & Password"
+            >
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onLogout}
-            className="cursor-pointer rounded-full border border-rose-200 bg-white px-3 h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+            className="cursor-pointer flex h-8 w-8 items-center justify-center rounded-full  border-rose-200 bg-white text-rose-600 hover:bg-rose-50 transition-colors"
+            aria-label="Sign Out"
             title="Sign Out"
           >
-            Sign Out
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
           </button>
         </div>
       </header>

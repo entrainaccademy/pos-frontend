@@ -6,6 +6,7 @@ import {
   terminateUserSession,
   logoutOtherSessions,
   logoutAllSessions,
+  changePassword,
 } from '../../services/api';
 
 export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogout }) {
@@ -23,6 +24,15 @@ export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogo
   const [formAvatar, setFormAvatar] = useState('');
   const [avatarError, setAvatarError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Change Password State
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showProfilePasswords, setShowProfilePasswords] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState(null);
+  const [passwordSuccess, setPasswordSuccess] = useState(null);
 
   // Confirmation Modals State
   const [confirmModal, setConfirmModal] = useState({
@@ -137,6 +147,40 @@ export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogo
       setError(err.message || 'Failed to update profile.');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  // Change Own Password (all authenticated roles)
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(null);
+
+    if (!currentPassword || !newPassword) {
+      setPasswordError('Please enter your current password and a new password.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPasswordError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      const res = await changePassword({ currentPassword, newPassword }, token);
+      setPasswordSuccess(res.message || 'Password updated successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setShowProfilePasswords(false);
+    } catch (err) {
+      setPasswordError(err.message || 'Failed to update password.');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -449,7 +493,85 @@ export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogo
         </div>
       </div>
 
-      {/* SECTION C: WHERE YOU'RE LOGGED IN */}
+      {/* SECTION C: SECURITY & CHANGE PASSWORD */}
+      <div className="bg-white rounded-lg border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
+            <h2 className="text-sm font-bold text-slate-900">Security &amp; Password</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowProfilePasswords((v) => !v)}
+            className="text-xs font-medium text-orange-600 hover:text-orange-700 cursor-pointer"
+          >
+            {showProfilePasswords ? 'Hide passwords' : 'Show passwords'}
+          </button>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="p-6 space-y-4">
+          {passwordError && (
+            <div className="p-3 rounded-md bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800">
+              {passwordError}
+            </div>
+          )}
+          {passwordSuccess && (
+            <div className="p-3 rounded-md bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+              {passwordSuccess}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Current Password *</label>
+              <input
+                type={showProfilePasswords ? 'text' : 'password'}
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+                placeholder="Enter current password"
+                className="w-full h-9 px-3 rounded-md border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">New Password *</label>
+              <input
+                type={showProfilePasswords ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+                minLength={6}
+                placeholder="Min 6 characters"
+                className="w-full h-9 px-3 rounded-md border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Confirm New Password *</label>
+              <input
+                type={showProfilePasswords ? 'text' : 'password'}
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                required
+                minLength={6}
+                placeholder="Re-enter new password"
+                className="w-full h-9 px-3 rounded-md border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="submit"
+              disabled={isChangingPassword}
+              className="px-4 py-2 text-xs font-semibold rounded-md bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isChangingPassword ? 'Updating Password...' : 'Update Password'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* SECTION D: WHERE YOU'RE LOGGED IN */}
       <div className="bg-white rounded-lg border border-slate-200 shadow-2xs overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>

@@ -100,7 +100,11 @@ export default function ActivateAccountPage({ mode = 'activate', onGoToLogin }) 
             <div>
               <span className="text-sm font-bold text-slate-900">NexPOS</span>
               <p className="text-[10px] text-slate-500">
-                {isReset ? 'Password Reset' : 'Shop Account Activation'}
+                {isReset
+                  ? 'Password Reset'
+                  : accountInfo?.role && !['shopadmin', 'admin'].includes(String(accountInfo.role).toLowerCase())
+                  ? 'Account Activation'
+                  : 'Shop Account Activation'}
               </p>
             </div>
           </div>
@@ -154,7 +158,11 @@ export default function ActivateAccountPage({ mode = 'activate', onGoToLogin }) 
               </div>
               <div>
                 <h1 className="text-lg font-bold text-slate-900">
-                  {isReset ? 'Password Reset Successfully' : 'Shop Account Activated'}
+                  {isReset
+                    ? 'Password Reset Successfully'
+                    : accountInfo?.role && !['shopadmin', 'admin'].includes(String(accountInfo.role).toLowerCase())
+                    ? 'Account Activated'
+                    : 'Shop Account Activated'}
                 </h1>
                 <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
                   Your new password has been saved for <span className="font-semibold text-slate-900">{accountInfo?.email}</span>. You can now sign in to <span className="font-semibold text-slate-900">{accountInfo?.shopName || 'NexPOS'}</span>.

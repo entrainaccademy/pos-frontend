@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { fetchInventoryProducts, adjustProductStock } from '../services/api';
 
-export default function InventoryDashboard({ user, token, onLogout, onSwitchToPOS }) {
+export default function InventoryDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [products, setProducts] = useState([]);
   const [summary, setSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -98,6 +98,15 @@ export default function InventoryDashboard({ user, token, onLogout, onSwitchToPO
               className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
             >
               POS Register
+            </button>
+          )}
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              My Profile
             </button>
           )}
           <button

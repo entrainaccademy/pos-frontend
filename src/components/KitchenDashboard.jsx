@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchSavedOrders, updateOrderStatus } from '../services/api';
 
-export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS }) {
+export default function KitchenDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
   const [filter, setFilter] = useState('active'); // 'active' | 'preparing' | 'ready' | 'all'
   const [isLoading, setIsLoading] = useState(true);
@@ -117,6 +117,16 @@ export default function KitchenDashboard({ user, token, onLogout, onSwitchToPOS 
               className="rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
             >
               POS Register
+            </button>
+          )}
+
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+            >
+              My Profile
             </button>
           )}
 

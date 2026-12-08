@@ -18,6 +18,7 @@ import MenuManagementModal from './components/MenuManagementModal';
 import MergeBillsModal from './components/MergeBillsModal';
 import AdminDashboard from './components/AdminDashboard';
 import ManagerDashboard from './components/manager/ManagerDashboard';
+import MyProfilePage from './components/account/MyProfilePage';
 import SuperAdminDashboard from './components/SuperAdminDashboard';
 import WaiterDashboard from './components/WaiterDashboard';
 import KitchenDashboard from './components/KitchenDashboard';
@@ -44,6 +45,7 @@ export function getInitialViewMode(pathname = typeof window !== 'undefined' ? wi
   const path = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
   if (path === '/activate-account' || path.startsWith('/activate-account/')) return 'activate-account';
   if (path === '/reset-password' || path.startsWith('/reset-password/')) return 'reset-password';
+  if (path === '/profile' || path.startsWith('/profile/')) return 'profile';
   if (path === '/login') return 'login';
   if (path === '/superadmin' || path.startsWith('/superadmin/')) return 'superadmin';
   if (path === '/admin' || path.startsWith('/admin/')) return 'admin';
@@ -58,8 +60,6 @@ export function getInitialViewMode(pathname = typeof window !== 'undefined' ? wi
     path.startsWith('/reports/') ||
     path === '/ai-insights' ||
     path.startsWith('/ai-insights/') ||
-    path === '/profile' ||
-    path.startsWith('/profile/') ||
     path === '/settings' ||
     path.startsWith('/settings/') ||
     path === '/billing' ||
@@ -115,6 +115,8 @@ export function getCanonicalPath(mode) {
       return '/activate-account';
     case 'reset-password':
       return '/reset-password';
+    case 'profile':
+      return '/profile';
     case 'login':
       return '/login';
     case 'superadmin':
@@ -173,6 +175,7 @@ export function isRoleAllowedForMode(role = '', mode = '') {
   const r = String(role || '').toLowerCase();
   if (!r) return mode === 'login';
   if (mode === 'login') return true;
+  if (mode === 'profile') return true;
   if (['pos', 'orders', 'refund', 'table-select'].includes(mode)) {
     return r === 'cashier';
   }
@@ -339,16 +342,16 @@ export default function App() {
     }
   });
 
-  // Derived unified active authenticated user across all roles
+  // Derived unified active authenticated user across all roles (aligned with activePortalToken priority)
   const activeUser = useMemo(() => {
-    if (superAdminToken && superAdminUser) return { ...superAdminUser, role: 'superadmin' };
     if (adminToken && adminUser) return { ...adminUser, role: adminUser.role || 'admin' };
     if (managerToken && managerUser) return { ...managerUser, role: 'manager' };
+    if (cashierToken && cashierUser) return { ...cashierUser, role: 'cashier' };
+    if (inventoryToken && inventoryUser) return { ...inventoryUser, role: 'inventory' };
     if (waiterToken && waiterUser) return { ...waiterUser, role: 'waiter' };
     if (kitchenToken && kitchenUser) return { ...kitchenUser, role: 'kitchen' };
     if (accountantToken && accountantUser) return { ...accountantUser, role: 'accountant' };
-    if (inventoryToken && inventoryUser) return { ...inventoryUser, role: 'inventory' };
-    if (cashierToken && cashierUser) return { ...cashierUser, role: 'cashier' };
+    if (superAdminToken && superAdminUser) return { ...superAdminUser, role: 'superadmin' };
     return null;
   }, [
     superAdminToken, superAdminUser,
@@ -426,6 +429,7 @@ export default function App() {
       return verifiedAuth.user;
     }
     if (verifiedAuth.isChecking) return null;
+    if (activeUser?.role === 'superadmin') return null;
     return activeUser;
   }, [activePortalToken, verifiedAuth, activeUser]);
 
@@ -495,7 +499,8 @@ export default function App() {
     if (initialMode === 'kitchen') return 'kitchen';
     if (initialMode === 'accountant') return 'accountant';
     if (initialMode === 'inventory') return 'inventory';
-    return 'cashier';
+    if (initialMode === 'pos') return 'cashier';
+    return 'shopadmin';
   });
 
   const [adminInitialTab, setAdminInitialTab] = useState('overview');
@@ -601,7 +606,6 @@ export default function App() {
 
     // Check if path is one of the account & support routes
     const isAccountPath = [
-      '/profile',
       '/settings',
       '/billing',
       '/help',
@@ -646,8 +650,17 @@ export default function App() {
       }
     } else {
       const homeMode = getHomeModeForRole(verifiedRole);
-      // 2. Authenticated user opening / or /login: redirect to their role's canonical dashboard (or permitted saved redirect)
+      // 2. Authenticated user opening / or /login:
+      // Super Admin sessions should not auto-redirect root / or /login into /superadmin; show Admin Login instead.
       if (path === '/' || path === '/login') {
+        if (verifiedRole === 'superadmin') {
+          setActiveLoginRole('shopadmin');
+          setViewMode('login');
+          if (path !== '/login') {
+            window.history.replaceState({ mode: 'login' }, '', '/login');
+          }
+          return;
+        }
         const savedRedirect = sessionStorage.getItem('laban_redirect_after_login');
         if (savedRedirect) {
           sessionStorage.removeItem('laban_redirect_after_login');
@@ -1040,6 +1053,10 @@ export default function App() {
       } else {
         alert('Access restricted: Super Admin platform credentials required.');
       }
+      return;
+    }
+    if (view === 'profile') {
+      navigateTo('profile');
       return;
     }
     if (['pos', 'orders', 'refund', 'table-select'].includes(view)) {
@@ -1676,6 +1693,7 @@ export default function App() {
             isCashierLoggedIn={!!cashierToken}
             cashierUser={cashierUser}
             onLogout={handleLogout}
+            onOpenProfile={() => navigateTo('profile')}
             onSuperAdminLogout={handleSuperAdminLogout}
             onAdminLogout={handleAdminLogout}
             onManagerLogout={handleManagerLogout}
@@ -1769,6 +1787,7 @@ export default function App() {
             isCashierLoggedIn={!!cashierToken}
             cashierUser={cashierUser}
             onLogout={handleLogout}
+            onOpenProfile={() => navigateTo('profile')}
             onSuperAdminLogout={handleSuperAdminLogout}
             onAdminLogout={handleAdminLogout}
             onManagerLogout={handleManagerLogout}
@@ -1889,6 +1908,7 @@ export default function App() {
             isCashierLoggedIn={!!cashierToken}
             cashierUser={cashierUser}
             onLogout={handleLogout}
+            onOpenProfile={() => navigateTo('profile')}
             onSuperAdminLogout={handleSuperAdminLogout}
             onAdminLogout={handleAdminLogout}
             onManagerLogout={handleManagerLogout}
@@ -1986,6 +2006,50 @@ export default function App() {
     );
   }
 
+  // Render My Profile & Password Management View (/profile) for any authenticated staff role
+  if (viewMode === 'profile') {
+    const homeMode = getHomeModeForRole(verifiedRole);
+    return (
+      <div className="min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 sm:px-6 py-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigateTo(homeMode, true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              &larr; Back to Workspace
+            </button>
+            <span className="text-lg font-black tracking-tight leading-none select-none">
+              <span className="text-slate-900">Nex</span>
+              <span className="text-orange-500">POS</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="cursor-pointer rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+          >
+            Sign Out
+          </button>
+        </header>
+        <main className="p-4 sm:p-6">
+          <MyProfilePage
+            token={activePortalToken}
+            currentUser={verifiedUser}
+            onUpdateUser={(updated) => {
+              setVerifiedAuth((prev) => ({
+                ...prev,
+                user: prev.user ? { ...prev.user, ...updated } : updated,
+              }));
+            }}
+            onLogout={handleLogout}
+          />
+        </main>
+      </div>
+    );
+  }
+
   // Render Admin Dashboard View (/admin)
   if (viewMode === 'admin') {
     if (!['admin', 'shopadmin'].includes(verifiedRole)) {
@@ -2005,6 +2069,7 @@ export default function App() {
             loadBackendProducts();
           }}
           onLogout={handleLogout}
+          onOpenProfile={() => navigateTo('profile')}
           onSettingsSaved={(newSettings) => setSettings(newSettings)}
           onReprintOrder={(order) => {
             setActiveKOTOrder(order);
@@ -2047,6 +2112,7 @@ export default function App() {
         token={waiterToken || managerToken || adminToken}
         products={products}
         onLogout={handleLogout}
+        onOpenProfile={() => navigateTo('profile')}
         onSendKOT={(order) => {
           setActiveKOTOrder(order);
           setAutoPrintTrigger(true);
@@ -2066,6 +2132,7 @@ export default function App() {
         user={verifiedUser}
         token={kitchenToken || managerToken || adminToken}
         onLogout={handleLogout}
+        onOpenProfile={() => navigateTo('profile')}
       />
     );
   }
@@ -2082,6 +2149,7 @@ export default function App() {
         token={accountantToken || managerToken || adminToken}
         orders={orderHistory}
         onLogout={handleLogout}
+        onOpenProfile={() => navigateTo('profile')}
       />
     );
   }
@@ -2098,6 +2166,7 @@ export default function App() {
         token={inventoryToken || managerToken || adminToken}
         products={products}
         onLogout={handleLogout}
+        onOpenProfile={() => navigateTo('profile')}
         onProductUpdated={handleProductUpdated}
       />
     );

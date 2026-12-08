@@ -6,6 +6,8 @@ import {
   updateUser,
   toggleUserStatus,
   adminResetPassword,
+  resendUserWelcomeEmail,
+  resendUserActivationEmail,
 } from '../services/api';
 
 const ROLE_BADGES = {
@@ -92,6 +94,12 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
   });
 
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showAdminNewPassword, setShowAdminNewPassword] = useState(false);
+  const [notifyUserOnReset, setNotifyUserOnReset] = useState(true);
+  const [passwordModalError, setPasswordModalError] = useState(null);
+  const [resendingEmailId, setResendingEmailId] = useState(null);
+  const [warningMessage, setWarningMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadUsersList = async () => {
@@ -146,22 +154,29 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
     }
   }, [token, activeView]);
 
-  // Handle Create User
+  // Handle Create User (Option A: Initial Password + Welcome Email, Option B: Self-Activation Email)
   const handleCreateUser = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.password) {
-      alert('Please fill in name, email, and password.');
+    if (!formData.name?.trim() || !formData.email?.trim()) {
+      alert('Please fill in name and email address.');
+      return;
+    }
+
+    const trimmedPassword = (formData.password || '').trim();
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      alert('Initial password must be at least 6 characters (or leave it blank to send an activation link).');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMessage(null);
+    setWarningMessage(null);
     try {
-      await createUser(
+      const result = await createUser(
         {
-          name: formData.name,
-          email: formData.email,
-          password: formData.password,
+          name: formData.name.trim(),
+          email: formData.email.trim(),
+          password: trimmedPassword,
           role: formData.role,
           phone: formData.phone,
           jobRole: formData.jobRole,
@@ -178,8 +193,15 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
       );
 
       setShowAddModal(false);
-      setSuccessMessage(`Account for ${formData.name} created successfully.`);
-      setTimeout(() => setSuccessMessage(null), 4000);
+      if (result.emailDelivery?.status === 'failed') {
+        setWarningMessage(
+          result.message ||
+            `Account for ${formData.name} was created, but sending email failed (${result.emailDelivery.error}). You can resend it below.`
+        );
+      } else {
+        setSuccessMessage(result.message || `Account for ${formData.name} created successfully.`);
+        setTimeout(() => setSuccessMessage(null), 5000);
+      }
       loadUsersList();
       setFormData({
         name: '',
@@ -253,25 +275,80 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
     }
   };
 
-  // Handle Password Reset
+  // Handle Password Reset (Admin Change Password)
   const handlePasswordReset = async (e) => {
     e.preventDefault();
-    if (!passwordResetUser || !newPasswordInput || newPasswordInput.length < 6) {
-      alert('Password must be at least 6 characters.');
+    setPasswordModalError(null);
+    if (!passwordResetUser) return;
+
+    if (!newPasswordInput || newPasswordInput.length < 6) {
+      setPasswordModalError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setPasswordModalError('Passwords do not match. Please enter the same password twice.');
       return;
     }
 
     setIsSubmitting(true);
+    setWarningMessage(null);
     try {
-      await adminResetPassword(passwordResetUser._id || passwordResetUser.id, newPasswordInput, token);
+      const targetName = passwordResetUser.name;
+      const res = await adminResetPassword(
+        passwordResetUser._id || passwordResetUser.id,
+        {
+          newPassword: newPasswordInput,
+          confirmPassword: confirmPasswordInput,
+          notifyUser: notifyUserOnReset,
+        },
+        token
+      );
       setPasswordResetUser(null);
       setNewPasswordInput('');
-      setSuccessMessage(`Password has been reset for ${passwordResetUser.name}.`);
-      setTimeout(() => setSuccessMessage(null), 4000);
+      setConfirmPasswordInput('');
+      setShowAdminNewPassword(false);
+      setPasswordModalError(null);
+
+      if (notifyUserOnReset && res.emailNotification?.status === 'failed') {
+        setWarningMessage(
+          `Password updated for ${targetName}, but email notification failed (${res.emailNotification.error}).`
+        );
+      } else {
+        setSuccessMessage(
+          notifyUserOnReset
+            ? `Password updated for ${targetName} and security notification email sent.`
+            : `Password has been updated for ${targetName}.`
+        );
+        setTimeout(() => setSuccessMessage(null), 5000);
+      }
     } catch (err) {
-      alert(err.message || 'Failed to reset password');
+      setPasswordModalError(err.message || 'Failed to update password');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // Handle Resend Welcome or Activation Email
+  const handleResendEmail = async (u) => {
+    const uid = u._id || u.id;
+    const isPending = u.status === 'pending_activation';
+    setResendingEmailId(uid);
+    setWarningMessage(null);
+    setSuccessMessage(null);
+    try {
+      const res = isPending
+        ? await resendUserActivationEmail(uid, token)
+        : await resendUserWelcomeEmail(uid, token);
+      setSuccessMessage(
+        res.message || `${isPending ? 'Activation' : 'Welcome'} email sent to ${u.email}.`
+      );
+      setTimeout(() => setSuccessMessage(null), 5000);
+      loadUsersList();
+    } catch (err) {
+      setWarningMessage(err.message || 'Failed to resend email.');
+      loadUsersList();
+    } finally {
+      setResendingEmailId(null);
     }
   };
 
@@ -327,11 +404,17 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
         </div>
       </div>
 
-      {/* Success Notification Alert */}
+      {/* Success / Warning Notification Alerts */}
       {successMessage && (
         <div className="flex items-center justify-between p-3 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
           <span>{successMessage}</span>
           <button onClick={() => setSuccessMessage(null)} className="cursor-pointer text-emerald-600 font-bold">✕</button>
+        </div>
+      )}
+      {warningMessage && (
+        <div className="flex items-center justify-between p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+          <span>{warningMessage}</span>
+          <button onClick={() => setWarningMessage(null)} className="cursor-pointer text-amber-700 font-bold">✕</button>
         </div>
       )}
 
@@ -377,6 +460,7 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
               >
                 <option value="all">All Statuses</option>
                 <option value="active">Active Only</option>
+                <option value="pending_activation">Pending Activation</option>
                 <option value="inactive">Inactive Only</option>
               </select>
 
@@ -463,18 +547,45 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                         <p className="text-[11px] text-slate-500">{u.phone || 'No phone'}</p>
                       </td>
 
-                      {/* Status */}
+                      {/* Status & Onboarding Email State */}
                       <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border ${
-                            u.status === 'active'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${u.status === 'active' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                          {u.status === 'active' ? 'Active' : 'Inactive'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border ${
+                              u.status === 'active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : u.status === 'pending_activation'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                u.status === 'active'
+                                  ? 'bg-emerald-500'
+                                  : u.status === 'pending_activation'
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500'
+                              }`}
+                            />
+                            {u.status === 'active'
+                              ? 'Active'
+                              : u.status === 'pending_activation'
+                              ? 'Pending Activation'
+                              : 'Inactive'}
+                          </span>
+                          {(u.activationEmailStatus === 'failed' || u.welcomeEmailStatus === 'failed') && (
+                            <span className="text-[10px] font-medium text-rose-600" title={u.lastEmailError || 'Email failed'}>
+                              Email delivery failed
+                            </span>
+                          )}
+                          {u.status === 'pending_activation' && u.activationEmailStatus === 'sent' && (
+                            <span className="text-[10px] text-slate-500">Activation email sent</span>
+                          )}
+                          {u.status === 'active' && u.welcomeEmailStatus === 'sent' && (
+                            <span className="text-[10px] text-slate-500">Welcome email sent</span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Key Permissions summary */}
@@ -528,15 +639,45 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                                     Edit
                                   </button>
 
-                                  {/* Reset Password Button */}
+                                  {/* Change / Reset Password Button */}
                                   <button
                                     type="button"
-                                    onClick={() => setPasswordResetUser(u)}
+                                    onClick={() => {
+                                      setPasswordResetUser(u);
+                                      setNewPasswordInput('');
+                                      setConfirmPasswordInput('');
+                                      setPasswordModalError(null);
+                                      setNotifyUserOnReset(true);
+                                    }}
                                     className="px-2 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
-                                    title="Reset Password"
+                                    title="Change or Reset Password"
                                   >
                                     Password
                                   </button>
+
+                                  {/* Resend Activation (Pending) or Welcome Email (Active) */}
+                                  {u.status === 'pending_activation' && (
+                                    <button
+                                      type="button"
+                                      disabled={resendingEmailId === (u._id || u.id)}
+                                      onClick={() => handleResendEmail(u)}
+                                      className="px-2 py-1 rounded text-xs font-medium text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer disabled:opacity-50"
+                                      title="Resend 15-minute Account Activation Email"
+                                    >
+                                      {resendingEmailId === (u._id || u.id) ? 'Sending...' : 'Resend Activation'}
+                                    </button>
+                                  )}
+                                  {u.status === 'active' && (
+                                    <button
+                                      type="button"
+                                      disabled={resendingEmailId === (u._id || u.id)}
+                                      onClick={() => handleResendEmail(u)}
+                                      className="px-2 py-1 rounded text-xs font-medium text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer disabled:opacity-50"
+                                      title="Resend Welcome Email"
+                                    >
+                                      {resendingEmailId === (u._id || u.id) ? 'Sending...' : 'Resend Welcome'}
+                                    </button>
+                                  )}
                                 </>
                               )}
 
@@ -724,11 +865,12 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-medium text-slate-700 block mb-1">Initial Password *</label>
+                  <label className="text-xs font-medium text-slate-700 block mb-1">
+                    Initial Password <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
                   <input
                     type="password"
-                    required
-                    placeholder="Min 6 characters"
+                    placeholder="Leave blank to email setup link"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
@@ -762,6 +904,27 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                     <option value="staff">Staff (Operational Staff)</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Onboarding Method Indicator */}
+              <div
+                className={`rounded-md border px-3 py-2 text-[11px] leading-relaxed ${
+                  formData.password.trim()
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                {formData.password.trim() ? (
+                  <>
+                    <strong>Active Immediately + Welcome Email:</strong> This account will be created as{' '}
+                    <strong>Active</strong> with your initial password, and a <strong>Welcome Email</strong> (without the password) will be sent to the user.
+                  </>
+                ) : (
+                  <>
+                    <strong>Self-Activation Link:</strong> This account will be created as{' '}
+                    <strong>Pending Activation</strong>, and a single-use 15-minute <strong>Activation Email</strong> will be sent so the user can set their own password.
+                  </>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1001,23 +1164,39 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
         </div>
       )}
 
-      {/* RESET PASSWORD MODAL */}
+      {/* CHANGE / RESET PASSWORD MODAL */}
       {passwordResetUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-lg bg-white shadow-xl border border-slate-200 p-5">
             <h3 className="text-sm font-semibold text-slate-900">
-              Reset Password for {passwordResetUser.name}
+              Change Password for {passwordResetUser.name}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Enter a new secure password for this user. The password change will be logged in the system audit trail.
+              Set a new password for <span className="font-medium text-slate-700">{passwordResetUser.email}</span>. Existing passwords are never displayed, and this change is recorded in the audit log.
             </p>
+
+            {passwordModalError && (
+              <div className="mt-3 p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {passwordModalError}
+              </div>
+            )}
 
             <form onSubmit={handlePasswordReset} className="mt-4 space-y-3.5 text-xs">
               <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1">New Password *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-medium text-slate-700">New Password *</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminNewPassword((v) => !v)}
+                    className="text-[11px] font-medium text-orange-600 hover:text-orange-700 cursor-pointer"
+                  >
+                    {showAdminNewPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
                 <input
-                  type="password"
+                  type={showAdminNewPassword ? 'text' : 'password'}
                   required
+                  minLength={6}
                   placeholder="Min 6 characters"
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
@@ -1025,10 +1204,35 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                 />
               </div>
 
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1">Confirm New Password *</label>
+                <input
+                  type={showAdminNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Re-enter new password"
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-300 bg-white px-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={notifyUserOnReset}
+                  onChange={(e) => setNotifyUserOnReset(e.target.checked)}
+                />
+                <span>Send email notice to user (password is never included)</span>
+              </label>
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setPasswordResetUser(null)}
+                  onClick={() => {
+                    setPasswordResetUser(null);
+                    setPasswordModalError(null);
+                  }}
                   className="px-3.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   Cancel
@@ -1038,7 +1242,7 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                   disabled={isSubmitting}
                   className="px-3.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Updating...' : 'Set New Password'}
+                  {isSubmitting ? 'Updating...' : 'Update Password'}
                 </button>
               </div>
             </form>

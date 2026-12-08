@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { fetchProducts, fetchSavedOrders, fetchTables, createOrder } from '../services/api';
 
-export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }) {
+export default function WaiterDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [tables, setTables] = useState([]);
 
   const [selectedTable, setSelectedTable] = useState(null);
@@ -158,6 +158,15 @@ export default function WaiterDashboard({ user, token, onLogout, onSwitchToPOS }
               className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
             >
               Counter POS
+            </button>
+          )}
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              My Profile
             </button>
           )}
           <button

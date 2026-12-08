@@ -810,7 +810,12 @@ export async function createUser(payload, token) {
   });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to create user');
-  return data.data;
+  return {
+    ...(data.data || {}),
+    user: data.data,
+    emailDelivery: data.emailDelivery || null,
+    message: data.message || '',
+  };
 }
 
 export async function updateUser(id, payload, token) {
@@ -835,14 +840,39 @@ export async function toggleUserStatus(id, status, token) {
   return data.data;
 }
 
-export async function adminResetPassword(id, newPassword, token) {
+export async function adminResetPassword(id, passwordOrPayload, token) {
+  const body =
+    typeof passwordOrPayload === 'object' && passwordOrPayload !== null
+      ? passwordOrPayload
+      : { newPassword: passwordOrPayload };
+
   const response = await fetch(`${API_BASE_URL}/users/${id}/reset-password`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ newPassword }),
+    body: JSON.stringify(body),
   });
   const data = await response.json();
   if (!response.ok || !data.success) throw new Error(data.error || 'Failed to reset user password');
+  return data;
+}
+
+export async function resendUserWelcomeEmail(id, token) {
+  const response = await fetch(`${API_BASE_URL}/users/${encodeURIComponent(id)}/resend-welcome-email`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to resend welcome email');
+  return data;
+}
+
+export async function resendUserActivationEmail(id, token) {
+  const response = await fetch(`${API_BASE_URL}/users/${encodeURIComponent(id)}/resend-activation-email`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Failed to resend activation email');
   return data;
 }
 
