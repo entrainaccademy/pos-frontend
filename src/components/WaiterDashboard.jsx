@@ -3,13 +3,6 @@ import ProductCatalog from './ProductCatalog';
 import OrderSummary from './OrderSummary';
 import UpdateBillItemModal from './UpdateBillItemModal';
 import {
-  formatKotShareText,
-  buildWhatsAppShareUrl,
-  copyTextToClipboard,
-  canUseNativeShare,
-  shareKotNative,
-} from '../utils/kotShare';
-import {
   fetchProducts,
   fetchRecipes,
   fetchMasterData,
@@ -189,10 +182,8 @@ export default function WaiterDashboard({
   // Cart items strictly keyed by selected tableId (table must be chosen before adding items)
   const [tableCarts, setTableCarts] = useState({});
   const [lastSavedKotByTable, setLastSavedKotByTable] = useState({});
-  const [kotCopiedFeedback, setKotCopiedFeedback] = useState(false);
   const [billItemToUpdate, setBillItemToUpdate] = useState(null);
   const [isMobileOrderOpen, setIsMobileOrderOpen] = useState(false);
-  const supportsNativeShare = useMemo(() => canUseNativeShare(), []);
 
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState(null);
@@ -624,74 +615,12 @@ export default function WaiterDashboard({
     }
   };
 
-  const getFormattedSavedKotText = () => {
-    if (!resolvedSavedKot?.order?.orderNumber) return null;
-    return formatKotShareText(resolvedSavedKot.order, resolvedSavedKot.kotOverride, {
-      restaurantName:
-        resolvedSavedKot.order?.billingDetails?.businessName ||
-        settings?.businessName ||
-        'NexPOS',
-      waiterName: user?.name || 'Floor Waiter',
-    });
-  };
-
-  const handleShareKotWhatsApp = () => {
-    const text = getFormattedSavedKotText();
-    if (!text) {
-      setOrderError('Send the ticket to the kitchen first before sharing the KOT.');
-      return;
-    }
-    const url = buildWhatsAppShareUrl(text);
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  };
-
-  const handleCopyKotDetails = async () => {
-    const text = getFormattedSavedKotText();
-    if (!text) {
-      setOrderError('Send the ticket to the kitchen first before copying KOT details.');
-      return;
-    }
-    const ok = await copyTextToClipboard(text);
-    if (ok) {
-      setKotCopiedFeedback(true);
-      setTimeout(() => setKotCopiedFeedback(false), 2500);
-      showToast('KOT details copied to clipboard.');
-    } else {
-      setOrderError('Could not copy KOT details to clipboard.');
-    }
-  };
-
   const handlePrintSavedKot = () => {
     if (!resolvedSavedKot?.order?.orderNumber || !onSendKOT) {
       setOrderError('Send the ticket to the kitchen first before printing KOT.');
       return;
     }
     onSendKOT(resolvedSavedKot.order, resolvedSavedKot.kotOverride || null, true);
-  };
-
-  const handleNativeShareKot = async () => {
-    if (!resolvedSavedKot?.order?.orderNumber) {
-      setOrderError('Send the ticket to the kitchen first before sharing the KOT.');
-      return;
-    }
-    const result = await shareKotNative(resolvedSavedKot.order, resolvedSavedKot.kotOverride, {
-      restaurantName:
-        resolvedSavedKot.order?.billingDetails?.businessName ||
-        settings?.businessName ||
-        'NexPOS',
-      waiterName: user?.name || 'Floor Waiter',
-    });
-    if (result.status === 'shared') {
-      showToast('KOT shared successfully.');
-    } else if (result.status === 'fallback_copied') {
-      setKotCopiedFeedback(true);
-      setTimeout(() => setKotCopiedFeedback(false), 2500);
-      showToast('KOT details copied to clipboard.');
-    } else if (result.status === 'failed') {
-      setOrderError('Could not share KOT on this device.');
-    }
   };
 
   const activeDineInOrders = useMemo(
@@ -1017,14 +946,6 @@ export default function WaiterDashboard({
               orderError={orderError}
               onClearError={() => setOrderError(null)}
               onBackToMenu={() => setIsMobileOrderOpen(false)}
-              savedKotOrder={resolvedSavedKot?.order || null}
-              savedKotRecord={resolvedSavedKot?.kotOverride || null}
-              onShareKotWhatsApp={handleShareKotWhatsApp}
-              onCopyKotDetails={handleCopyKotDetails}
-              onPrintSavedKot={handlePrintSavedKot}
-              onNativeShareKot={handleNativeShareKot}
-              supportsNativeShare={supportsNativeShare}
-              kotCopiedFeedback={kotCopiedFeedback}
               settings={settings}
             />
           </div>
@@ -1076,35 +997,15 @@ export default function WaiterDashboard({
             )}
           </div>
 
-          {resolvedSavedKot?.order && (
-            <div className="hidden lg:flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleShareKotWhatsApp}
-                className="shrink-0 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 h-8 text-xs font-semibold text-white cursor-pointer transition-colors"
-                title="Share saved KOT on WhatsApp"
-              >
-                WhatsApp KOT
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyKotDetails}
-                className="shrink-0 rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 h-8 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
-                title="Copy saved KOT details"
-              >
-                {kotCopiedFeedback ? 'Copied!' : 'Copy KOT'}
-              </button>
-              {onSendKOT && (
-                <button
-                  type="button"
-                  onClick={handlePrintSavedKot}
-                  className="shrink-0 rounded-md bg-slate-900 hover:bg-slate-800 px-3 h-8 text-xs font-semibold text-white cursor-pointer transition-colors"
-                  title="Print saved KOT for selected table"
-                >
-                  Print KOT
-                </button>
-              )}
-            </div>
+          {resolvedSavedKot?.order && onSendKOT && (
+            <button
+              type="button"
+              onClick={handlePrintSavedKot}
+              className="hidden lg:inline-flex items-center shrink-0 rounded-md bg-slate-900 hover:bg-slate-800 px-3 h-8 text-xs font-semibold text-white cursor-pointer transition-colors"
+              title="Print saved KOT for selected table"
+            >
+              Print KOT
+            </button>
           )}
         </aside>
 

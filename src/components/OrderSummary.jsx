@@ -28,14 +28,6 @@ export default function OrderSummary({
   onClearSelectedTable = null,
   showExistingOrderItems = false,
   resetNotesSignal = 0,
-  savedKotOrder = null,
-  savedKotRecord = null,
-  onShareKotWhatsApp = null,
-  onCopyKotDetails = null,
-  onPrintSavedKot = null,
-  onNativeShareKot = null,
-  supportsNativeShare = false,
-  kotCopiedFeedback = false,
 }) {
   const isTableOrderingEnabled = Boolean(settings?.enableTableBasedOrdering);
   const [discountType, setDiscountType] = useState('percent');
@@ -740,120 +732,41 @@ export default function OrderSummary({
             2) Dine In -> Proceed to Table Selection (KOT only, never bills here)
             3) Takeaway -> Continue to Payment -> Checkout & Print KOT + Bill */}
         {waiterMode ? (
-          <div className="space-y-2">
-            {addingToOrder ? (
-              <button
-                type="button"
-                disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
-                onClick={() => {
-                  if (onAddItemsToExistingOrder) {
-                    onAddItemsToExistingOrder(buildOrderDraftPayload());
-                  }
-                }}
-                className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSubmittingOrder ? (
-                  <span>Sending Additional KOT...</span>
-                ) : (
-                  <span>Add Items to Order &amp; Send KOT ({totalItemCount})</span>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
-                onClick={handleCheckout}
-                className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSubmittingOrder ? (
-                  <span>Sending Ticket to Kitchen...</span>
-                ) : (
-                  <span>
-                    {selectedTable
-                      ? `Send Ticket to Kitchen (${selectedTable.name || selectedTable.number})`
-                      : 'Select a Table to Send Ticket'}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {/* Share KOT Options — Enabled ONLY after KOT has been saved */}
-            {(() => {
-              const latestSavedKotNumber =
-                savedKotRecord?.kotNumber ||
-                (Array.isArray(savedKotOrder?.kotRecords) && savedKotOrder.kotRecords.length > 0
-                  ? savedKotOrder.kotRecords[savedKotOrder.kotRecords.length - 1].kotNumber
-                  : savedKotOrder?.orderNumber
-                  ? `KOT-${savedKotOrder.orderNumber}-1`
-                  : '');
-              const canShareSavedKot = Boolean(savedKotOrder && savedKotOrder.orderNumber);
-
-              return (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                      Share KOT
-                    </span>
-                    {canShareSavedKot ? (
-                      <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
-                        {latestSavedKotNumber}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">
-                        Send ticket first to share
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={`grid gap-1.5 ${
-                      supportsNativeShare && onNativeShareKot
-                        ? 'grid-cols-2 lg:grid-cols-4'
-                        : 'grid-cols-3'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      disabled={!canShareSavedKot}
-                      onClick={() => onShareKotWhatsApp && onShareKotWhatsApp()}
-                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-emerald-200 bg-emerald-600 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={canShareSavedKot ? 'Share saved KOT on WhatsApp' : 'Send ticket to kitchen first'}
-                    >
-                      WhatsApp
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canShareSavedKot}
-                      onClick={() => onCopyKotDetails && onCopyKotDetails()}
-                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-slate-300 bg-white px-2 text-xs lg:text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={canShareSavedKot ? 'Copy KOT text details' : 'Send ticket to kitchen first'}
-                    >
-                      {kotCopiedFeedback ? 'Copied!' : 'Copy KOT'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canShareSavedKot}
-                      onClick={() => onPrintSavedKot && onPrintSavedKot()}
-                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-slate-300 bg-slate-900 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-slate-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={canShareSavedKot ? 'Print saved KOT' : 'Send ticket to kitchen first'}
-                    >
-                      Print KOT
-                    </button>
-                    {supportsNativeShare && onNativeShareKot && (
-                      <button
-                        type="button"
-                        disabled={!canShareSavedKot}
-                        onClick={() => onNativeShareKot()}
-                        className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-orange-300 bg-orange-500 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-orange-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                        title={canShareSavedKot ? 'Share KOT using device share sheet' : 'Send ticket to kitchen first'}
-                      >
-                        Share KOT
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
+          addingToOrder ? (
+            <button
+              type="button"
+              disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
+              onClick={() => {
+                if (onAddItemsToExistingOrder) {
+                  onAddItemsToExistingOrder(buildOrderDraftPayload());
+                }
+              }}
+              className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSubmittingOrder ? (
+                <span>Sending Additional KOT...</span>
+              ) : (
+                <span>Add Items to Order &amp; Send KOT ({totalItemCount})</span>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
+              onClick={handleCheckout}
+              className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSubmittingOrder ? (
+                <span>Sending Ticket to Kitchen...</span>
+              ) : (
+                <span>
+                  {selectedTable
+                    ? `Send Ticket to Kitchen (${selectedTable.name || selectedTable.number})`
+                    : 'Select a Table to Send Ticket'}
+                </span>
+              )}
+            </button>
+          )
         ) : addingToOrder ? (
           <button
             type="button"
