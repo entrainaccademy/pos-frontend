@@ -111,6 +111,58 @@ function getDisplayTableStatus(rawTable) {
   return 'Available';
 }
 
+function TableIcon({ status = 'Available', isSelected = false, className = 'w-7 h-5' }) {
+  const palette = isSelected
+    ? { top: '#f97316', rim: '#c2410c', leg: '#c2410c', chair: '#ea580c' }
+    : status === 'Occupied'
+    ? { top: '#f59e0b', rim: '#b45309', leg: '#b45309', chair: '#d97706' }
+    : status === 'Billed'
+    ? { top: '#6366f1', rim: '#4338ca', leg: '#4338ca', chair: '#4f46e5' }
+    : { top: '#64748b', rim: '#475569', leg: '#475569', chair: '#64748b' };
+
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 64 40"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {/* Left angled dining chair */}
+      <path
+        d="M9 14l1.5 11h7l-.5 9M10.5 25l-.5 9M18 25l1 7"
+        stroke={palette.chair}
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M9.5 23.5h8.5v3h-8.5z" fill={palette.chair} />
+
+      {/* Right angled dining chair */}
+      <path
+        d="M55 14l-1.5 11h-7l.5 9M53.5 25l.5 9M46 25l-1 7"
+        stroke={palette.chair}
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M46 23.5h8.5v3H46z" fill={palette.chair} />
+
+      {/* Three slender table legs */}
+      <path
+        d="M22 19v13M32 20v14M42 19v13"
+        stroke={palette.leg}
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+
+      {/* Oval bistro tabletop with rim depth */}
+      <ellipse cx="32" cy="15.5" rx="16" ry="5.8" fill={palette.rim} />
+      <ellipse cx="32" cy="14.5" rx="15.5" ry="5.2" fill={palette.top} />
+    </svg>
+  );
+}
+
 export default function WaiterDashboard({
   user,
   token,
@@ -266,6 +318,7 @@ export default function WaiterDashboard({
         _id: t._id || t.id,
         name: t.name || t.number,
         number: t.name || t.number,
+        capacity: Number(t.combinedCapacity || t.capacity || t.seats || 0),
         displayStatus: matchedRecent?.orderStatus === 'BILLED' ? 'Billed' : displayStatus,
         rawStatus: t.status,
         activeOrder: matchedRecent,
@@ -751,35 +804,39 @@ export default function WaiterDashboard({
               </div>
             )}
 
-            {/* Line 2: Responsive Table Selection Grid (2-col mobile, 3-4 col tablet, horizontal strip on desktop) */}
-            <div className="bg-white rounded-md border border-slate-200 p-2 flex flex-col gap-2 min-w-0 max-w-full">
-              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none max-w-full">
+            {/* Line 2: Simple Responsive Table Grid (with status & capacity) */}
+            <div className="bg-white rounded-md border border-slate-200 p-2 sm:p-2.5 flex flex-col gap-2 min-w-0 max-w-full">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none max-w-full">
                   {[
-                    { key: 'All', label: `All (${tableCounts.All})`, dot: 'bg-slate-400' },
-                    { key: 'Available', label: `Available (${tableCounts.Available})`, dot: 'bg-emerald-500' },
-                    { key: 'Occupied', label: `Occupied (${tableCounts.Occupied})`, dot: 'bg-amber-500' },
-                    { key: 'Billed', label: `Billed (${tableCounts.Billed})`, dot: 'bg-blue-500' },
+                    { key: 'All', label: `All (${tableCounts.All})` },
+                    { key: 'Available', label: `Available (${tableCounts.Available})` },
+                    { key: 'Occupied', label: `Occupied (${tableCounts.Occupied})` },
+                    { key: 'Billed', label: `Billed (${tableCounts.Billed})` },
                   ].map((f) => (
                     <button
                       key={f.key}
                       type="button"
                       onClick={() => setTableStatusFilter(f.key)}
-                      className={`inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 h-11 lg:h-7 px-3 lg:px-2.5 rounded text-xs lg:text-[11px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                      className={`inline-flex items-center h-7 px-2 sm:px-2.5 rounded text-[11px] font-semibold cursor-pointer transition-colors shrink-0 ${
                         tableStatusFilter === f.key
                           ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          : 'bg-slate-100 sm:bg-transparent text-slate-600 hover:bg-slate-200/70 sm:hover:bg-slate-100'
                       }`}
                     >
-                      <span className={`h-1.5 w-1.5 rounded-full ${f.dot}`} />
-                      <span>{f.label}</span>
+                      {f.label}
                     </button>
                   ))}
                 </div>
 
-                {selectedTable && (
-                  <span className="text-[11px] font-semibold text-orange-700 bg-orange-50 border border-orange-200 rounded px-2 py-1 lg:py-0.5 shrink-0 max-w-full truncate">
-                    Selected: {selectedTable.name} ({selectedTable.displayStatus})
+                {selectedTable ? (
+                  <span className="text-[11px] font-semibold text-orange-700 shrink-0 max-w-full truncate">
+                    {selectedTable.name}
+                    {selectedTable.capacity > 0 ? ` (${selectedTable.capacity} seats)` : ''} &bull; {selectedTable.displayStatus}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-400 shrink-0">
+                    Select a table
                   </span>
                 )}
               </div>
@@ -791,54 +848,98 @@ export default function WaiterDashboard({
                     : `No ${tableStatusFilter.toLowerCase()} tables right now.`}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:flex lg:flex-nowrap lg:overflow-x-auto gap-2 lg:gap-1.5 max-h-[196px] overflow-y-auto lg:max-h-none lg:overflow-y-visible pb-0.5 scrollbar-none">
+                <div className="grid grid-cols-4 gap-2 max-h-[260px] overflow-y-auto pt-1 pb-1 scrollbar-none lg:flex lg:flex-nowrap lg:overflow-x-auto lg:gap-2 lg:max-h-none lg:overflow-y-visible">
                   {visibleTables.map((tbl) => {
                     const tId = String(tbl._id || tbl.id);
                     const isSelected = String(selectedTableId || '') === tId;
                     const draftCount = (tableCarts[tId] || []).reduce((s, x) => s + (x.quantity || 1), 0);
+                    const cap = Number(tbl.capacity || 0);
+                    const capLabel = cap > 0 ? `${cap} ${cap === 1 ? 'seat' : 'seats'}` : '';
 
-                    const styleMap =
+                    const cardStyle =
                       tbl.displayStatus === 'Occupied'
-                        ? 'border-amber-300 bg-amber-50/80 text-amber-900 hover:border-amber-400'
+                        ? 'border-amber-200 bg-amber-50/40 hover:border-amber-300'
                         : tbl.displayStatus === 'Billed'
-                        ? 'border-blue-300 bg-blue-50/80 text-blue-900 hover:border-blue-400'
-                        : 'border-emerald-300 bg-emerald-50/50 text-emerald-900 hover:border-emerald-400';
+                        ? 'border-blue-200 bg-blue-50/40 hover:border-blue-300'
+                        : 'border-slate-200 bg-white hover:bg-slate-50';
 
                     const dotClass =
                       tbl.displayStatus === 'Occupied'
                         ? 'bg-amber-500'
                         : tbl.displayStatus === 'Billed'
-                        ? 'bg-blue-600'
+                        ? 'bg-indigo-600'
                         : 'bg-emerald-500';
+
+                    const statusTextClass =
+                      tbl.displayStatus === 'Occupied'
+                        ? 'text-amber-700'
+                        : tbl.displayStatus === 'Billed'
+                        ? 'text-indigo-700'
+                        : 'text-slate-600';
 
                     return (
                       <button
                         key={tId}
                         type="button"
                         onClick={() => handleSelectTable(tbl)}
-                        className={`min-h-[52px] lg:min-h-0 lg:h-9 px-2.5 py-1.5 lg:px-3 lg:py-0 rounded-md border flex flex-col lg:flex-row items-start lg:items-center justify-center lg:justify-start gap-0.5 lg:gap-2 text-left text-xs font-semibold transition-all cursor-pointer lg:shrink-0 min-w-0 ${styleMap} ${
-                          isSelected ? 'ring-2 ring-orange-500 border-orange-500 shadow-2xs' : ''
+                        className={`relative w-full aspect-square lg:w-auto lg:aspect-auto lg:h-11 px-1.5 py-1.5 lg:px-3.5 lg:py-0 rounded border flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 text-center lg:text-left transition-colors cursor-pointer lg:shrink-0 min-w-0 ${
+                          isSelected
+                            ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500'
+                            : cardStyle
                         }`}
+                        title={`${tbl.name}${capLabel ? ` (${capLabel})` : ''} - ${tbl.displayStatus}`}
                       >
-                        <div className="flex items-center justify-between gap-1.5 w-full lg:w-auto min-w-0">
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
-                            <span className="truncate">{tbl.name}</span>
+                        <span className={`lg:hidden absolute top-2 right-2 h-2 w-2 rounded-full ${dotClass}`} />
+                        {draftCount > 0 && (
+                          <span className="lg:hidden absolute top-1.5 left-1.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">
+                            {draftCount}
                           </span>
-                          {draftCount > 0 && (
-                            <span className="rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white shrink-0">
-                              {draftCount}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 w-full lg:w-auto min-w-0">
-                          <span className="text-[10px] font-medium opacity-80 shrink-0">{tbl.displayStatus}</span>
-                          {tbl.activeOrder?.orderNumber && tbl.displayStatus === 'Occupied' && (
-                            <span className="rounded bg-white/80 px-1 py-0.2 font-mono text-[10px] text-amber-800 border border-amber-200 truncate">
-                              {tbl.activeOrder.orderNumber}
-                            </span>
-                          )}
-                        </div>
+                        )}
+
+                        <span className="lg:hidden flex flex-col items-center justify-center gap-1 w-full min-w-0">
+                          <TableIcon
+                            status={tbl.displayStatus}
+                            isSelected={isSelected}
+                            className="w-9 h-6 shrink-0"
+                          />
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate w-full leading-tight">
+                            {tbl.name}
+                          </span>
+                          <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate w-full leading-none">
+                            {capLabel || tbl.displayStatus}
+                          </span>
+                        </span>
+
+                        <span className="hidden lg:inline-flex items-center justify-start gap-2 min-w-0">
+                          <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
+                          <TableIcon
+                            status={tbl.displayStatus}
+                            isSelected={isSelected}
+                            className="w-7 h-5 shrink-0"
+                          />
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate leading-none">
+                            {tbl.name}
+                          </span>
+                        </span>
+
+                        <span className={`hidden lg:inline text-[11px] font-medium leading-none ${statusTextClass}`}>
+                          {tbl.displayStatus}
+                        </span>
+                        {capLabel && (
+                          <span className="hidden lg:inline text-[10px] font-medium text-slate-500 shrink-0">
+                            &bull; {capLabel}
+                          </span>
+                        )}
+                        {tbl.activeOrder?.orderNumber && tbl.displayStatus === 'Occupied' && (
+                          <span className="hidden lg:inline rounded bg-white px-1 py-0.2 font-mono text-[10px] text-orange-800 border border-orange-200">
+                            {tbl.activeOrder.orderNumber}
+                          </span>
+                        )}
+                        {draftCount > 0 && (
+                          <span className="hidden lg:inline-flex rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white shrink-0">
+                            {draftCount}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -849,11 +950,16 @@ export default function WaiterDashboard({
 
           {/* Product Catalog (Identical Cashier POS catalog with 2-col mobile grid + explicit + button) */}
           <div className="flex-1 lg:overflow-y-auto lg:min-h-0 pr-0.5 flex flex-col gap-2 min-w-0 max-w-full">
-            {!selectedTable && (
-              <div className="rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-800 flex items-center justify-between gap-2 shrink-0">
-                <span>
-                  Select an <strong>Available</strong> or <strong>Occupied</strong> table above before adding food items to the ticket.
-                </span>
+            {orderError && !isMobileOrderOpen && (
+              <div className="lg:hidden rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-medium text-orange-800 flex items-center justify-between gap-2 shrink-0">
+                <span>{orderError}</span>
+                <button
+                  type="button"
+                  onClick={() => setOrderError(null)}
+                  className="cursor-pointer font-bold text-orange-700 px-1.5"
+                >
+                  ×
+                </button>
               </div>
             )}
             <ProductCatalog
@@ -925,7 +1031,11 @@ export default function WaiterDashboard({
         </div>
 
         {/* Bottom Waiter Status & Active Kitchen Orders Rail (Desktop bottom row; clears fixed View Order button on mobile) */}
-        <aside className="w-full shrink-0 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 px-3 py-2 mb-[72px] lg:mb-0 z-20 lg:col-start-1 lg:row-start-2 select-none">
+        <aside
+          className={`w-full shrink-0 bg-white border-t border-slate-200 flex-wrap items-center justify-between gap-2 px-3 py-2 mb-[72px] lg:mb-0 z-20 lg:col-start-1 lg:row-start-2 select-none ${
+            activeDineInOrders.length > 0 ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0 max-w-full overflow-x-auto scrollbar-none">
             <span className="text-[11px] font-semibold text-slate-500 shrink-0">
               Active Tickets ({activeDineInOrders.length}):
@@ -1012,7 +1122,9 @@ export default function WaiterDashboard({
               </span>
               <div className="flex flex-1 flex-col items-start min-w-0 text-left">
                 <span className="w-full text-xs sm:text-sm font-bold leading-tight truncate">
-                  {selectedTable ? selectedTable.name : 'Select a table'}
+                  {selectedTable
+                    ? `${selectedTable.name}${selectedTable.capacity > 0 ? ` (${selectedTable.capacity} seats)` : ''}`
+                    : 'Select a table'}
                 </span>
                 <span className="w-full text-[10px] text-orange-100 leading-tight truncate">
                   {resolvedSavedKot?.order

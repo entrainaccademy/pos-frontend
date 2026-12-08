@@ -275,7 +275,8 @@ export default function OrderSummary({
           ) : isWaiterTableBilled ? (
             <div className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
               <div className="font-bold text-blue-900">
-                {selectedTable.name || selectedTable.number} &bull; Billed
+                {selectedTable.name || selectedTable.number}
+                {Number(selectedTable.capacity || 0) > 0 ? ` (${selectedTable.capacity} seats)` : ''} &bull; Billed
               </div>
               <div className="text-[11px] text-blue-700 mt-0.5">
                 Bill requested / settlement handled at Cashier counter.
@@ -286,7 +287,8 @@ export default function OrderSummary({
               <div className="flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
                 <div className="min-w-0">
                   <div className="font-bold text-amber-900 truncate">
-                    {selectedTable.name || selectedTable.number} &bull; Occupied
+                    {selectedTable.name || selectedTable.number}
+                    {Number(selectedTable.capacity || 0) > 0 ? ` (${selectedTable.capacity} seats)` : ''} &bull; Occupied
                   </div>
                   <div className="text-[11px] font-mono text-amber-700">
                     Active Order: {addingToOrder.order?.orderNumber} &bull; ₹{Number(addingToOrder.order?.total || 0).toFixed(0)}
@@ -323,7 +325,8 @@ export default function OrderSummary({
             <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
               <div>
                 <div className="font-bold text-emerald-900">
-                  {selectedTable.name || selectedTable.number} &bull; Available
+                  {selectedTable.name || selectedTable.number}
+                  {Number(selectedTable.capacity || 0) > 0 ? ` (${selectedTable.capacity} seats)` : ''} &bull; Available
                 </div>
                 <div className="text-[11px] text-emerald-700">
                   Dine In Order &bull; Sends ticket directly to Kitchen (KOT)
