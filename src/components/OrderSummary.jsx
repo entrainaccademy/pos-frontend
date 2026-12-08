@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { getProductImageUrl } from '../utils/productImages';
+import { getProductImageUrl, STANDARD_PLACEHOLDER_IMAGE } from '../utils/productImages';
 
 export default function OrderSummary({
   cartItems = [],
@@ -23,6 +23,19 @@ export default function OrderSummary({
   onProceedToTableSelect,
   onOpenTables,
   settings = {},
+  waiterMode = false,
+  selectedTable = null,
+  onClearSelectedTable = null,
+  showExistingOrderItems = false,
+  resetNotesSignal = 0,
+  savedKotOrder = null,
+  savedKotRecord = null,
+  onShareKotWhatsApp = null,
+  onCopyKotDetails = null,
+  onPrintSavedKot = null,
+  onNativeShareKot = null,
+  supportsNativeShare = false,
+  kotCopiedFeedback = false,
 }) {
   const isTableOrderingEnabled = Boolean(settings?.enableTableBasedOrdering);
   const [discountType, setDiscountType] = useState('percent');
@@ -31,24 +44,38 @@ export default function OrderSummary({
   const [cashTendered, setCashTendered] = useState('');
   const [kitchenNotes, setKitchenNotes] = useState('');
   const [isPaymentStep, setIsPaymentStep] = useState(false);
+  const [showExistingItemsList, setShowExistingItemsList] = useState(true);
 
-  // Ensure Dine In never stays stuck in Takeaway payment step
+  // Ensure Dine In / Waiter Mode never stays stuck in Takeaway payment step
   useEffect(() => {
-    if (serviceType === 'Dine in' || addingToOrder) {
+    if (waiterMode || serviceType === 'Dine in' || addingToOrder) {
       setIsPaymentStep(false);
     }
-  }, [serviceType, addingToOrder]);
+    if (waiterMode) {
+      setDiscountType('percent');
+      setDiscountValue(0);
+    }
+  }, [waiterMode, serviceType, addingToOrder]);
+
+  useEffect(() => {
+    if (resetNotesSignal > 0) {
+      setKitchenNotes('');
+    }
+  }, [resetNotesSignal]);
+
+  const effectiveServiceType = waiterMode ? 'Dine in' : serviceType;
+  const effectiveTableNumber = waiterMode ? (selectedTable?.name || selectedTable?.number || '') : tableNumber;
 
   // Sync selected table with live active tables from MongoDB
   useEffect(() => {
-    if (serviceType === 'Dine in' && setTableNumber && Array.isArray(tables) && tables.length > 0) {
+    if (!waiterMode && effectiveServiceType === 'Dine in' && setTableNumber && Array.isArray(tables) && tables.length > 0) {
       const hasMatch = tables.some((t) => t.name === tableNumber);
       if (!hasMatch) {
         const preferred = tables.find((t) => t.status === 'Available')?.name || tables[0].name;
         setTableNumber(preferred);
       }
     }
-  }, [serviceType, tables, tableNumber, setTableNumber]);
+  }, [waiterMode, effectiveServiceType, tables, tableNumber, setTableNumber]);
 
   // Calculations
   const subtotal = cartItems.reduce(
@@ -107,15 +134,17 @@ export default function OrderSummary({
         : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 
     const matchedTable =
-      serviceType === 'Dine in' && Array.isArray(tables)
-        ? tables.find((t) => t.name === tableNumber)
+      waiterMode && selectedTable
+        ? selectedTable
+        : effectiveServiceType === 'Dine in' && Array.isArray(tables)
+        ? tables.find((t) => t.name === effectiveTableNumber)
         : null;
 
     return {
       idempotencyKey,
-      serviceType,
+      serviceType: effectiveServiceType,
       tableId: matchedTable ? matchedTable._id || matchedTable.id : undefined,
-      tableNumber: serviceType === 'Dine in' ? (tableNumber || null) : null,
+      tableNumber: effectiveServiceType === 'Dine in' ? (effectiveTableNumber || null) : null,
       items: cartItems.map((item) => ({
         product: !item.isRecipe && !item.recipeId ? (item.product || item._id || item.id) : undefined,
         recipeId: item.recipeId || undefined,
@@ -139,9 +168,10 @@ export default function OrderSummary({
       taxPricingType,
       gstEnabled,
       total: grandTotal,
-      paymentMethod,
-      cashTendered: paymentMethod === 'Cash' ? tenderedNum : null,
-      changeDue: paymentMethod === 'Cash' ? changeDue : null,
+      paymentMethod: waiterMode ? 'Pending' : paymentMethod,
+      ...(waiterMode ? { paymentStatus: 'PENDING', orderStatus: 'CONFIRMED' } : {}),
+      cashTendered: !waiterMode && paymentMethod === 'Cash' ? tenderedNum : null,
+      changeDue: !waiterMode && paymentMethod === 'Cash' ? changeDue : null,
       kitchenNotes: kitchenNotes.trim(),
       settings,
     };
@@ -162,37 +192,35 @@ export default function OrderSummary({
   };
 
   const totalItemCount = cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
+  const waiterTableStatusRaw = String(selectedTable?.rawStatus || selectedTable?.status || '').toLowerCase();
+  const isWaiterTableBilled =
+    waiterMode && (waiterTableStatusRaw === 'reserved' || waiterTableStatusRaw === 'ready_to_bill' || waiterTableStatusRaw === 'billed');
 
   return (
-    <aside className="bg-white rounded-md lg:rounded-none p-3.5 border border-slate-200 lg:border-y-0 lg:border-r-0 flex flex-col justify-between h-full lg:min-h-0 select-none">
+    <aside className="bg-white rounded-t-2xl lg:rounded-none p-3 sm:p-3.5 border border-slate-200 lg:border-y-0 lg:border-r-0 flex flex-col justify-between h-full min-h-0 max-h-[90dvh] lg:max-h-none select-none overflow-hidden">
       {/* Top Section: Header & Dining Mode Controls */}
-      <div>
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            {onBackToMenu && (
-              <button
-                type="button"
-                onClick={onBackToMenu}
-                className="lg:hidden cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 active:bg-slate-200 text-sm font-bold"
-                title="Return to Menu Catalog"
-              >
-                ←
-              </button>
-            )}
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-sm font-bold text-slate-900 tracking-tight">
-                Current Order
+      <div className="shrink-0">
+        {waiterMode && (
+          <div className="lg:hidden flex justify-center pb-2" aria-hidden="true">
+            <span className="h-1 w-10 rounded-full bg-slate-300" />
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
+                {waiterMode ? 'Current Order' : 'Current Order'}
               </h2>
               {totalItemCount > 0 && (
-                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700">
+                <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[11px] font-bold text-orange-700 shrink-0">
                   {totalItemCount}
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {onOpenTables && !addingToOrder && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!waiterMode && onOpenTables && !addingToOrder && (
               <button
                 type="button"
                 onClick={onOpenTables}
@@ -202,22 +230,111 @@ export default function OrderSummary({
                 Tables
               </button>
             )}
+            {waiterMode && selectedTable && onClearSelectedTable && (
+              <button
+                type="button"
+                onClick={onClearSelectedTable}
+                disabled={isSubmittingOrder}
+                className="min-h-[44px] lg:min-h-0 h-11 lg:h-8 px-2.5 rounded-md border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 text-[11px] font-semibold cursor-pointer transition-colors"
+                title="Deselect table"
+              >
+                Switch Table
+              </button>
+            )}
             {cartItems.length > 0 && (
               <button
                 type="button"
                 onClick={onClearCart}
                 disabled={isSubmittingOrder}
-                className="h-9 px-3 text-xs font-semibold text-slate-500 hover:text-red-600 active:bg-red-100 transition-colors cursor-pointer rounded-md hover:bg-red-50"
+                className="min-h-[44px] lg:min-h-0 h-11 lg:h-9 px-2.5 lg:px-3 text-xs font-semibold text-slate-500 hover:text-red-600 active:bg-red-100 transition-colors cursor-pointer rounded-md hover:bg-red-50"
                 title="Clear order"
               >
                 Clear
               </button>
             )}
+            {onBackToMenu && (
+              <button
+                type="button"
+                onClick={onBackToMenu}
+                className="lg:hidden cursor-pointer flex h-11 w-11 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 active:bg-slate-200 text-base font-bold"
+                title="Close Order Drawer"
+                aria-label="Close Order Drawer"
+              >
+                ✕
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Active Add-Items-to-Table Banner OR Two Order Types (Dine In / Takeaway) */}
-        {addingToOrder ? (
+        {/* Waiter Mode Table Header OR Cashier Dine-In/Takeaway Bar */}
+        {waiterMode ? (
+          !selectedTable ? (
+            <div className="mt-2 rounded-md border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Select a table above to create or update a kitchen order ticket.
+            </div>
+          ) : isWaiterTableBilled ? (
+            <div className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs">
+              <div className="font-bold text-blue-900">
+                {selectedTable.name || selectedTable.number} &bull; Billed
+              </div>
+              <div className="text-[11px] text-blue-700 mt-0.5">
+                Bill requested / settlement handled at Cashier counter.
+              </div>
+            </div>
+          ) : addingToOrder ? (
+            <div className="mt-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-amber-900 truncate">
+                    {selectedTable.name || selectedTable.number} &bull; Occupied
+                  </div>
+                  <div className="text-[11px] font-mono text-amber-700">
+                    Active Order: {addingToOrder.order?.orderNumber} &bull; ₹{Number(addingToOrder.order?.total || 0).toFixed(0)}
+                  </div>
+                </div>
+                {showExistingOrderItems && Array.isArray(addingToOrder.order?.items) && addingToOrder.order.items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowExistingItemsList((v) => !v)}
+                    className="cursor-pointer rounded border border-amber-300 bg-white px-2 py-1 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 shrink-0"
+                  >
+                    {showExistingItemsList ? 'Hide Existing' : `Existing (${addingToOrder.order.items.length})`}
+                  </button>
+                )}
+              </div>
+              {showExistingOrderItems && showExistingItemsList && Array.isArray(addingToOrder.order?.items) && addingToOrder.order.items.length > 0 && (
+                <div className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11px] max-h-28 overflow-y-auto space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <span>Already Sent to Kitchen</span>
+                    <span className="text-amber-700">{addingToOrder.order.orderStatus || 'CONFIRMED'}</span>
+                  </div>
+                  {addingToOrder.order.items.map((ex, idx) => (
+                    <div key={`${ex.name}_${idx}`} className="flex items-center justify-between text-slate-700">
+                      <span className="truncate pr-2">
+                        {ex.quantity}× {ex.name}
+                      </span>
+                      <span className="font-semibold tabular-nums shrink-0">₹{Number(ex.total ?? ex.price * ex.quantity).toFixed(0)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
+              <div>
+                <div className="font-bold text-emerald-900">
+                  {selectedTable.name || selectedTable.number} &bull; Available
+                </div>
+                <div className="text-[11px] text-emerald-700">
+                  Dine In Order &bull; Sends ticket directly to Kitchen (KOT)
+                </div>
+              </div>
+              <span className="rounded bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                KOT Only
+              </span>
+            </div>
+          )
+        ) : addingToOrder ? (
           <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
             <div className="min-w-0">
               <div className="font-bold text-amber-900 truncate">
@@ -429,9 +546,13 @@ export default function OrderSummary({
             <svg className="w-9 h-9 text-slate-300 mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
             </svg>
-            <p className="text-xs font-semibold text-slate-600">No items in order</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              Select products from catalog to add
+            <p className="text-xs font-semibold text-slate-600">
+              {waiterMode && !selectedTable ? 'Select a table first' : 'No items in order'}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5 max-w-[230px]">
+              {waiterMode && !selectedTable
+                ? 'Choose an Available or Occupied table above before adding food items'
+                : 'Select products from catalog to add'}
             </p>
           </div>
         ) : (
@@ -449,6 +570,12 @@ export default function OrderSummary({
                   <img
                     src={itemPhoto}
                     alt={item.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
+                        e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -478,13 +605,14 @@ export default function OrderSummary({
                 </div>
 
                 {/* Quantity Stepper */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => onUpdateQuantity(pId, item.quantity - 1)}
                     disabled={isSubmittingOrder}
-                    className="w-9 h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
+                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
                     title="Decrease"
+                    aria-label={`Decrease quantity of ${item.name}`}
                   >
                     −
                   </button>
@@ -495,8 +623,9 @@ export default function OrderSummary({
                     type="button"
                     onClick={() => onUpdateQuantity(pId, item.quantity + 1)}
                     disabled={isSubmittingOrder}
-                    className="w-9 h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
+                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
                     title="Increase"
+                    aria-label={`Increase quantity of ${item.name}`}
                   >
                     +
                   </button>
@@ -507,8 +636,9 @@ export default function OrderSummary({
                   type="button"
                   onClick={() => onRemoveItem(pId)}
                   disabled={isSubmittingOrder}
-                  className="w-8 h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center transition-colors cursor-pointer text-sm"
+                  className="w-11 h-11 lg:w-8 lg:h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center transition-colors cursor-pointer text-sm shrink-0"
                   title="Remove item"
+                  aria-label={`Remove ${item.name}`}
                 >
                   ✕
                 </button>
@@ -519,7 +649,7 @@ export default function OrderSummary({
       </div>
 
       {/* Bottom Section: Totals & Continue to Payment Button */}
-      <div className="pt-2.5 border-t border-slate-100 space-y-2">
+      <div className="pt-2.5 border-t border-slate-100 space-y-2 shrink-0">
         {/* Kitchen Notes */}
         {!isPaymentStep && (
           <div className="relative">
@@ -529,7 +659,7 @@ export default function OrderSummary({
               value={kitchenNotes}
               onChange={(e) => setKitchenNotes(e.target.value)}
               disabled={isSubmittingOrder}
-              className="w-full rounded bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 focus:bg-white focus:border-orange-500"
+              className="w-full min-h-[44px] lg:min-h-0 rounded bg-slate-50 border border-slate-200 px-2.5 py-2 lg:py-1.5 text-base sm:text-xs font-medium text-slate-800 outline-none placeholder:text-slate-400 focus:bg-white focus:border-orange-500"
             />
           </div>
         )}
@@ -543,30 +673,36 @@ export default function OrderSummary({
 
           <div className="flex justify-between items-center">
             <span>Discount sales</span>
-            <div className="flex items-center gap-1.5">
-              {discountAmount > 0 && (
-                <span className="font-semibold text-emerald-600 tabular-nums">
-                  -₹{discountAmount.toFixed(2)}
-                </span>
-              )}
-              {/* Discount preset chips */}
+            {waiterMode ? (
+              <span className="font-semibold text-slate-600 tabular-nums">
+                ₹{discountAmount.toFixed(2)}
+              </span>
+            ) : (
               <div className="flex items-center gap-1.5">
-                {[0, 5, 10].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => handleApplyPresetDiscount(pct)}
-                    className={`cursor-pointer h-8 rounded px-2.5 text-xs font-bold transition-colors ${
-                      discountType === 'percent' && Number(discountValue) === pct
-                        ? 'bg-orange-500 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:bg-slate-300'
-                    }`}
-                  >
-                    {pct === 0 ? '0%' : `${pct}%`}
-                  </button>
-                ))}
+                {discountAmount > 0 && (
+                  <span className="font-semibold text-emerald-600 tabular-nums">
+                    -₹{discountAmount.toFixed(2)}
+                  </span>
+                )}
+                {/* Discount preset chips */}
+                <div className="flex items-center gap-1.5">
+                  {[0, 5, 10].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => handleApplyPresetDiscount(pct)}
+                      className={`cursor-pointer h-8 rounded px-2.5 text-xs font-bold transition-colors ${
+                        discountType === 'percent' && Number(discountValue) === pct
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 active:bg-slate-300'
+                      }`}
+                    >
+                      {pct === 0 ? '0%' : `${pct}%`}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div className="flex justify-between">
@@ -596,10 +732,126 @@ export default function OrderSummary({
         )}
 
         {/* Action Button:
+            0) Waiter Mode -> Send Ticket to Kitchen / Add Items & Print KOT (never bills or closes payment)
             1) Adding Items to Occupied Order -> Send Additional KOT (KOT only)
             2) Dine In -> Proceed to Table Selection (KOT only, never bills here)
             3) Takeaway -> Continue to Payment -> Checkout & Print KOT + Bill */}
-        {addingToOrder ? (
+        {waiterMode ? (
+          <div className="space-y-2">
+            {addingToOrder ? (
+              <button
+                type="button"
+                disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
+                onClick={() => {
+                  if (onAddItemsToExistingOrder) {
+                    onAddItemsToExistingOrder(buildOrderDraftPayload());
+                  }
+                }}
+                className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isSubmittingOrder ? (
+                  <span>Sending Additional KOT...</span>
+                ) : (
+                  <span>Add Items to Order &amp; Send KOT ({totalItemCount})</span>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!selectedTable || isWaiterTableBilled || cartItems.length === 0 || isSubmittingOrder}
+                onClick={handleCheckout}
+                className="w-full h-12 cursor-pointer flex items-center justify-center rounded-md bg-orange-500 text-white text-sm sm:text-base font-bold hover:bg-orange-600 active:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isSubmittingOrder ? (
+                  <span>Sending Ticket to Kitchen...</span>
+                ) : (
+                  <span>
+                    {selectedTable
+                      ? `Send Ticket to Kitchen (${selectedTable.name || selectedTable.number})`
+                      : 'Select a Table to Send Ticket'}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* Share KOT Options — Enabled ONLY after KOT has been saved */}
+            {(() => {
+              const latestSavedKotNumber =
+                savedKotRecord?.kotNumber ||
+                (Array.isArray(savedKotOrder?.kotRecords) && savedKotOrder.kotRecords.length > 0
+                  ? savedKotOrder.kotRecords[savedKotOrder.kotRecords.length - 1].kotNumber
+                  : savedKotOrder?.orderNumber
+                  ? `KOT-${savedKotOrder.orderNumber}-1`
+                  : '');
+              const canShareSavedKot = Boolean(savedKotOrder && savedKotOrder.orderNumber);
+
+              return (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-2">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      Share KOT
+                    </span>
+                    {canShareSavedKot ? (
+                      <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+                        {latestSavedKotNumber}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">
+                        Send ticket first to share
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`grid gap-1.5 ${
+                      supportsNativeShare && onNativeShareKot
+                        ? 'grid-cols-2 lg:grid-cols-4'
+                        : 'grid-cols-3'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={!canShareSavedKot}
+                      onClick={() => onShareKotWhatsApp && onShareKotWhatsApp()}
+                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-emerald-200 bg-emerald-600 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={canShareSavedKot ? 'Share saved KOT on WhatsApp' : 'Send ticket to kitchen first'}
+                    >
+                      WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canShareSavedKot}
+                      onClick={() => onCopyKotDetails && onCopyKotDetails()}
+                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-slate-300 bg-white px-2 text-xs lg:text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={canShareSavedKot ? 'Copy KOT text details' : 'Send ticket to kitchen first'}
+                    >
+                      {kotCopiedFeedback ? 'Copied!' : 'Copy KOT'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canShareSavedKot}
+                      onClick={() => onPrintSavedKot && onPrintSavedKot()}
+                      className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-slate-300 bg-slate-900 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-slate-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={canShareSavedKot ? 'Print saved KOT' : 'Send ticket to kitchen first'}
+                    >
+                      Print KOT
+                    </button>
+                    {supportsNativeShare && onNativeShareKot && (
+                      <button
+                        type="button"
+                        disabled={!canShareSavedKot}
+                        onClick={() => onNativeShareKot()}
+                        className="cursor-pointer min-h-[44px] lg:min-h-0 h-11 lg:h-8 rounded border border-orange-300 bg-orange-500 px-2 text-xs lg:text-[11px] font-semibold text-white hover:bg-orange-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={canShareSavedKot ? 'Share KOT using device share sheet' : 'Send ticket to kitchen first'}
+                      >
+                        Share KOT
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        ) : addingToOrder ? (
           <button
             type="button"
             disabled={cartItems.length === 0 || isSubmittingOrder}

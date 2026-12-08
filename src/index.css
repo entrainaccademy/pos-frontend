@@ -30,3 +30,12 @@ button, [role="button"], select, a {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Hide scrollbars cleanly on mobile horizontal pill rails */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

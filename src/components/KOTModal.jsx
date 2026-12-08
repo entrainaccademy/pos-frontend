@@ -1,5 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import {
+  formatKotShareText,
+  buildWhatsAppShareUrl,
+  copyTextToClipboard,
+  canUseNativeShare,
+  shareKotNative,
+} from '../utils/kotShare';
 
 function KOTTicketContent({
   order,
@@ -283,6 +290,7 @@ export default function KOTModal({
   order,
   kotOverride = null,
   settings = {},
+  waiterName = '',
   isReprint = false,
   autoPrint = false,
   initialMode = 'kot', // 'kot' | 'receipt' | 'both'
@@ -298,10 +306,12 @@ export default function KOTModal({
   const [printMode, setPrintMode] = useState(
     initialMode === 'both' ? 'both' : initialMode === 'receipt' ? 'receipt' : 'kot'
   );
+  const [kotCopied, setKotCopied] = useState(false);
 
   useEffect(() => {
     setTicketMode(initialMode === 'receipt' ? 'receipt' : 'kot');
     setPrintMode(initialMode === 'both' ? 'both' : initialMode === 'receipt' ? 'receipt' : 'kot');
+    setKotCopied(false);
   }, [initialMode, order?._id, kotOverride?.kotNumber]);
 
   const printRootRef = useRef(null);
@@ -313,6 +323,27 @@ export default function KOTModal({
   const billing = order?.billingDetails || {};
   const businessName = billing.businessName || settings.businessName || 'NexPOS';
   const address = billing.address || settings.address || 'Food Street, Indiranagar, Bengaluru';
+  const kotShareText = formatKotShareText(order, kotOverride, {
+    restaurantName: businessName,
+    waiterName,
+  });
+
+  const handleCopyKot = async () => {
+    if (!kotShareText) return;
+    const ok = await copyTextToClipboard(kotShareText);
+    if (ok) {
+      setKotCopied(true);
+      setTimeout(() => setKotCopied(false), 2500);
+    }
+  };
+
+  const handleWhatsAppShare = () => {
+    if (!kotShareText) return;
+    const url = buildWhatsAppShareUrl(kotShareText);
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
   const phone = billing.phone || settings.phone || '+91 98765 43210';
   const gstin = billing.gstin || settings.gstin || '';
   const receiptFooter = billing.receiptFooter || settings.receiptFooter || 'Thank you for choosing NexPOS! Visit again.';
@@ -666,44 +697,83 @@ export default function KOTModal({
             )}
           </div>
 
-          {/* Modal Actions: Dedicated KOT Print, Customer Bill Print, and Done */}
-          <div className="flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 p-3 no-print">
-            {allowKotPrint && (
-            <button
-              type="button"
-              id="btn-print-kot"
-              className="flex-1 min-w-[115px] cursor-pointer h-9 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800 shadow-2xs"
-              onClick={() => triggerPrint('kot')}
-            >
-              Print KOT
-            </button>
+          {/* Modal Actions: Dedicated KOT Print, Share KOT, Customer Bill Print, and Done */}
+          <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50 p-3 no-print">
+            <div className="flex flex-wrap gap-2">
+              {allowKotPrint && (
+              <button
+                type="button"
+                id="btn-print-kot"
+                className="flex-1 min-w-[115px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-9 rounded-md bg-slate-900 px-3 text-xs font-medium text-white transition-colors hover:bg-slate-800 shadow-2xs"
+                onClick={() => triggerPrint('kot')}
+              >
+                Print KOT
+              </button>
+              )}
+              {allowBillPrint && (
+              <button
+                type="button"
+                id="btn-print-customer-bill"
+                className="flex-1 min-w-[130px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-9 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition-colors hover:bg-orange-600 shadow-2xs"
+                onClick={() => triggerPrint('receipt')}
+              >
+                Print Customer Bill
+              </button>
+              )}
+              {initialMode === 'both' && allowKotPrint && allowBillPrint && (
+              <button
+                type="button"
+                className="flex-1 min-w-[130px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-9 rounded-md bg-emerald-600 px-3 text-xs font-medium text-white transition-colors hover:bg-emerald-700 shadow-2xs"
+                onClick={() => triggerPrint('both')}
+              >
+                Print Both
+              </button>
+              )}
+              <button
+                type="button"
+                className="w-full sm:w-auto cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-9 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 shadow-2xs"
+                onClick={onNewOrder || onClose}
+              >
+                Done / Next Order
+              </button>
+            </div>
+
+            {allowKotPrint && ticketMode === 'kot' && kotShareText && (
+              <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-200">
+                <span className="text-[11px] font-semibold text-slate-500 mr-1">Share KOT:</span>
+                <button
+                  type="button"
+                  id="btn-share-kot-whatsapp"
+                  onClick={handleWhatsAppShare}
+                  className="flex-1 min-w-[115px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-8 rounded-md bg-emerald-600 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 shadow-2xs"
+                >
+                  WhatsApp Share
+                </button>
+                <button
+                  type="button"
+                  id="btn-copy-kot-details"
+                  onClick={handleCopyKot}
+                  className="flex-1 min-w-[115px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 shadow-2xs"
+                >
+                  {kotCopied ? 'KOT Copied!' : 'Copy KOT Details'}
+                </button>
+                {canUseNativeShare() && (
+                  <button
+                    type="button"
+                    id="btn-share-kot-native"
+                    onClick={() =>
+                      shareKotNative(order, kotOverride, {
+                        restaurantName: businessName,
+                        waiterName,
+                      })
+                    }
+                    className="flex-1 min-w-[100px] cursor-pointer min-h-[44px] sm:min-h-0 h-11 sm:h-8 rounded-md bg-orange-500 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-orange-600 shadow-2xs"
+                  >
+                    Share Sheet
+                  </button>
+                )}
+              </div>
             )}
-            {allowBillPrint && (
-            <button
-              type="button"
-              id="btn-print-customer-bill"
-              className="flex-1 min-w-[130px] cursor-pointer h-9 rounded-md bg-orange-500 px-3 text-xs font-medium text-white transition-colors hover:bg-orange-600 shadow-2xs"
-              onClick={() => triggerPrint('receipt')}
-            >
-              Print Customer Bill
-            </button>
-            )}
-            {initialMode === 'both' && allowKotPrint && allowBillPrint && (
-            <button
-              type="button"
-              className="flex-1 min-w-[130px] cursor-pointer h-9 rounded-md bg-emerald-600 px-3 text-xs font-medium text-white transition-colors hover:bg-emerald-700 shadow-2xs"
-              onClick={() => triggerPrint('both')}
-            >
-              Print Both
-            </button>
-            )}
-            <button
-              type="button"
-              className="w-full sm:w-auto cursor-pointer h-9 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 shadow-2xs"
-              onClick={onNewOrder || onClose}
-            >
-              Done / Next Order
-            </button>
           </div>
         </div>
       </div>

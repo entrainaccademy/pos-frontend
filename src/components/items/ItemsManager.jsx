@@ -901,6 +901,9 @@ export default function ItemsManager({
 
       setShowAddRecipeModal(false);
       setEditingRecipe(null);
+      try {
+        window.dispatchEvent(new CustomEvent('laban_recipes_updated'));
+      } catch {}
       if (onRecipesChanged) onRecipesChanged();
     } catch (err) {
       setRecipeModalError(err.message || 'Failed to save recipe.');
@@ -918,6 +921,9 @@ export default function ItemsManager({
         prev.map((r) => (String(r._id || r.id) === String(id) ? updated : r))
       );
       showToast(`Recipe "${updated.dishName}" marked as ${updated.status}.`);
+      try {
+        window.dispatchEvent(new CustomEvent('laban_recipes_updated'));
+      } catch {}
       if (onRecipesChanged) onRecipesChanged();
     } catch (err) {
       showToast(`Error: ${err.message || 'Could not update recipe status'}`);
@@ -2984,6 +2990,10 @@ export default function ItemsManager({
                                 <img
                                   src={r.image}
                                   alt={r.dishName}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
                                   className="h-9 w-9 rounded-md object-cover border border-slate-200 shrink-0"
                                 />
                               ) : (
@@ -3618,13 +3628,26 @@ export default function ItemsManager({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Recipe Image URL</label>
-                  <input
-                    type="text"
-                    value={newRecipe.image}
-                    onChange={(e) => setNewRecipe({ ...newRecipe, image: e.target.value })}
-                    placeholder="https://... or /images/..."
-                    className="w-full h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newRecipe.image}
+                      onChange={(e) => setNewRecipe({ ...newRecipe, image: e.target.value })}
+                      placeholder="https://... or /images/..."
+                      className="flex-1 h-9 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 outline-none focus:border-orange-500"
+                    />
+                    {newRecipe.image && newRecipe.image.trim() && (
+                      <img
+                        src={newRecipe.image.trim()}
+                        alt="Recipe preview"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="h-9 w-9 rounded-md object-cover border border-slate-200 shrink-0"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
 

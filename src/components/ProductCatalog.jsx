@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { getProductImageUrl } from '../utils/productImages';
+import { getProductImageUrl, STANDARD_PLACEHOLDER_IMAGE } from '../utils/productImages';
 
 export default function ProductCatalog({
   products = [],
@@ -70,11 +70,11 @@ export default function ProductCatalog({
   }, [products, selectedCategory, searchQuery]);
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2.5 w-full max-w-full min-w-0">
       {/* Compact Toolbar: Categories + Search + Quick Manage */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full min-w-0">
         {/* Category Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none min-w-0">
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 sm:pb-0 scrollbar-none min-w-0 max-w-full">
           {categoryList.map((cat) => {
             const isSelected = selectedCategory === cat.id;
             return (
@@ -82,7 +82,7 @@ export default function ProductCatalog({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`cursor-pointer shrink-0 inline-flex h-10 items-center rounded-md px-3.5 text-xs sm:text-sm font-medium transition-colors ${
+                className={`cursor-pointer shrink-0 inline-flex min-h-[44px] lg:min-h-0 h-11 lg:h-10 items-center rounded-md px-3.5 text-xs sm:text-sm font-medium transition-colors ${
                   isSelected
                     ? 'bg-orange-500 text-white'
                     : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 active:bg-slate-100'
@@ -95,8 +95,8 @@ export default function ProductCatalog({
         </div>
 
         {/* Search Input & Filter Action */}
-        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-56 md:w-64 flex items-center bg-white rounded-md border border-slate-200 h-10 px-3 transition-colors focus-within:border-orange-500">
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto min-w-0">
+          <div className="relative flex-1 sm:w-56 md:w-64 flex items-center bg-white rounded-md border border-slate-200 min-h-[44px] lg:min-h-0 h-11 lg:h-10 px-3 transition-colors focus-within:border-orange-500">
             <svg
               className="w-4 h-4 text-slate-400 shrink-0 mr-2"
               fill="none"
@@ -111,13 +111,14 @@ export default function ProductCatalog({
               placeholder="Search items..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-transparent text-xs sm:text-sm font-medium text-slate-800 outline-none placeholder:text-slate-400"
+              className="w-full min-w-0 bg-transparent text-base sm:text-sm font-medium text-slate-800 outline-none placeholder:text-slate-400"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="cursor-pointer flex h-8 w-8 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 text-xs"
+                className="cursor-pointer flex h-10 w-10 lg:h-8 lg:w-8 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 text-xs shrink-0"
+                aria-label="Clear search"
               >
                 ✕
               </button>
@@ -128,7 +129,7 @@ export default function ProductCatalog({
             <button
               type="button"
               onClick={onOpenMenuManagement}
-              className="cursor-pointer flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white border border-slate-200 text-slate-500 hover:text-orange-600 hover:border-orange-300 active:bg-orange-50 transition-colors"
+              className="cursor-pointer flex min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 h-11 w-11 lg:h-10 lg:w-10 shrink-0 items-center justify-center rounded-md bg-white border border-slate-200 text-slate-500 hover:text-orange-600 hover:border-orange-300 active:bg-orange-50 transition-colors"
               title="Menu Management"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -187,7 +188,7 @@ export default function ProductCatalog({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-2.5 w-full min-w-0">
           {filteredProducts.map((product) => {
             const pId = product.id || product._id;
             const qtyInCart = itemCountsInCart[pId] || 0;
@@ -243,8 +244,21 @@ export default function ProductCatalog({
                     src={imageUrl}
                     alt={product.name}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
+                        e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
+
+                  {/* Popular Tag */}
+                  {product.popular && !isOutOfStock && (
+                    <span className="absolute top-1.5 left-1.5 rounded bg-amber-50/95 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                      Popular
+                    </span>
+                  )}
 
                   {/* Out of Stock Overlay */}
                   {isOutOfStock && (
@@ -272,7 +286,7 @@ export default function ProductCatalog({
 
                 {/* Product Name & Optional Description */}
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-xs font-semibold text-slate-900 truncate group-hover:text-orange-600">
+                  <h3 className="text-xs sm:text-sm font-semibold text-slate-900 truncate group-hover:text-orange-600">
                     {product.name}
                   </h3>
                   {product.description ? (
@@ -286,21 +300,32 @@ export default function ProductCatalog({
                   ) : null}
                 </div>
 
-                {/* Price in ₹ */}
-                <div className="mt-1.5 pt-1.5 flex items-baseline justify-between border-t border-slate-100">
-                  <span className="text-sm font-bold text-orange-600 tabular-nums">
+                {/* Price in ₹ + Easy (+) Add Button */}
+                <div className="mt-1.5 pt-1.5 flex items-center justify-between gap-1.5 border-t border-slate-100">
+                  <span className="text-xs sm:text-sm font-bold text-orange-600 tabular-nums truncate">
                     {isVariantProduct
                       ? minPrice === maxPrice
                         ? `₹${minPrice}`
-                        : `₹${minPrice} – ₹${maxPrice}`
+                        : `₹${minPrice}–${maxPrice}`
                       : `₹${product.price}`}
                   </span>
 
-                  {product.popular && (
-                    <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
-                      Popular
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isOutOfStock}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleProductClick();
+                    }}
+                    aria-label={`Add ${product.name}`}
+                    className={`shrink-0 flex items-center justify-center rounded-md font-bold text-base leading-none transition-colors min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 h-11 w-11 lg:h-8 lg:w-8 ${
+                      isOutOfStock
+                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        : 'bg-orange-500 text-white hover:bg-orange-600 active:bg-orange-700 cursor-pointer'
+                    }`}
+                  >
+                    +
+                  </button>
                 </div>
               </div>
             );

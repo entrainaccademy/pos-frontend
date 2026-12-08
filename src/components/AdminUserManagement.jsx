@@ -917,7 +917,7 @@ export default function AdminUserManagement({ token, currentAdminUser, subTab = 
                 {formData.password.trim() ? (
                   <>
                     <strong>Active Immediately + Welcome Email:</strong> This account will be created as{' '}
-                    <strong>Active</strong> with your initial password, and a <strong>Welcome Email</strong> (without the password) will be sent to the user.
+                    <strong>Active</strong> with your initial password, and a <strong>Welcome Email</strong> containing the initial password and a <strong>Change Password</strong> link will be sent to the user.
                   </>
                 ) : (
                   <>

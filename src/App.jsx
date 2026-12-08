@@ -19,6 +19,7 @@ import MergeBillsModal from './components/MergeBillsModal';
 import AdminDashboard from './components/AdminDashboard';
 import ManagerDashboard from './components/manager/ManagerDashboard';
 import MyProfilePage from './components/account/MyProfilePage';
+import ChangePasswordPage from './components/account/ChangePasswordPage';
 import SuperAdminDashboard from './components/SuperAdminDashboard';
 import WaiterDashboard from './components/WaiterDashboard';
 import KitchenDashboard from './components/KitchenDashboard';
@@ -45,6 +46,7 @@ export function getInitialViewMode(pathname = typeof window !== 'undefined' ? wi
   const path = String(pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
   if (path === '/activate-account' || path.startsWith('/activate-account/')) return 'activate-account';
   if (path === '/reset-password' || path.startsWith('/reset-password/')) return 'reset-password';
+  if (path === '/change-password' || path.startsWith('/change-password/')) return 'change-password';
   if (path === '/profile' || path.startsWith('/profile/')) return 'profile';
   if (path === '/login') return 'login';
   if (path === '/superadmin' || path.startsWith('/superadmin/')) return 'superadmin';
@@ -115,6 +117,8 @@ export function getCanonicalPath(mode) {
       return '/activate-account';
     case 'reset-password':
       return '/reset-password';
+    case 'change-password':
+      return '/change-password';
     case 'profile':
       return '/profile';
     case 'login':
@@ -175,7 +179,7 @@ export function isRoleAllowedForMode(role = '', mode = '') {
   const r = String(role || '').toLowerCase();
   if (!r) return mode === 'login';
   if (mode === 'login') return true;
-  if (mode === 'profile') return true;
+  if (mode === 'profile' || mode === 'change-password') return true;
   if (['pos', 'orders', 'refund', 'table-select'].includes(mode)) {
     return r === 'cashier';
   }
@@ -466,7 +470,7 @@ export default function App() {
       } else {
         loadStoreSettings(activePortalToken);
       }
-    };
+      };
     window.addEventListener('laban_settings_updated', handleSettingsUpdated);
     return () => window.removeEventListener('laban_settings_updated', handleSettingsUpdated);
   }, [activePortalToken]);
@@ -529,7 +533,7 @@ export default function App() {
       setVerifiedAuth({ token: null, user: null, isChecking: false });
       return () => {
         cancelled = true;
-      };
+        };
     }
 
     setVerifiedAuth((prev) => ({
@@ -558,7 +562,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
-    };
+      };
   }, [activePortalToken, clearAllPortalAuthState]);
 
   // Sync URL history on initial mount & enforce backend-verified RBAC routes
@@ -606,6 +610,8 @@ export default function App() {
 
     // Check if path is one of the account & support routes
     const isAccountPath = [
+      '/profile',
+      '/change-password',
       '/settings',
       '/billing',
       '/help',
@@ -681,7 +687,7 @@ export default function App() {
     const handlePopState = () => {
       const mode = getInitialViewMode();
       setViewMode(mode);
-    };
+      };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -815,17 +821,45 @@ export default function App() {
         .filter(Boolean)
     );
 
-    // Show ONLY valid, active, Available-for-Sale products — never show category entries or hidden/inactive items
-    const saleableProducts = (products || []).filter((p) => {
-      if (!p || !String(p.name || '').trim()) return false;
-      if (p.isAvailable === false || p.status === 'Inactive' || p.isDeleted === true) return false;
-      if (p.itemType === 'category' || p.isCategory === true) return false;
-      const normName = String(p.name || '').trim().toLowerCase();
-      const normCat = String(p.category || '').trim().toLowerCase();
-      if (categoryNameSet.has(normName) && Number(p.price || 0) <= 0) return false;
-      if (normCat && normName === normCat && Number(p.price || 0) <= 0) return false;
-      return true;
+    const recipeById = new Map();
+    const recipeImageByName = new Map();
+    (recipes || []).forEach((r) => {
+      const rid = String(r._id || r.id || '').trim();
+      const rImg = String(r.image || '').trim();
+      if (rid) recipeById.set(rid, r);
+      const rName = String(r.dishName || '').trim().toLowerCase();
+      if (rName && rImg) recipeImageByName.set(rName, rImg);
     });
+
+    // Show ONLY valid, active, Available-for-Sale products — resolve linked recipe images when product lacks its own
+    const saleableProducts = (products || [])
+      .filter((p) => {
+        if (!p || !String(p.name || '').trim()) return false;
+        if (p.isAvailable === false || p.status === 'Inactive' || p.isDeleted === true) return false;
+        if (p.itemType === 'category' || p.isCategory === true) return false;
+        const normName = String(p.name || '').trim().toLowerCase();
+        const normCat = String(p.category || '').trim().toLowerCase();
+        if (categoryNameSet.has(normName) && Number(p.price || 0) <= 0) return false;
+        if (normCat && normName === normCat && Number(p.price || 0) <= 0) return false;
+        return true;
+      })
+      .map((p) => {
+        const directImg = String(p.image || p.imageUrl || '').trim();
+        if (directImg) return { ...p, image: directImg, imageUrl: directImg };
+
+        const linkedRecipeId =
+          String(p.recipeId || '').trim() ||
+          (Array.isArray(p.variants)
+            ? String(p.variants.find((v) => v?.recipeId)?.recipeId || '').trim()
+            : '');
+        const linkedRecipe = linkedRecipeId ? recipeById.get(linkedRecipeId) : null;
+        const resolvedImg =
+          String(linkedRecipe?.image || '').trim() ||
+          recipeImageByName.get(String(p.name || '').trim().toLowerCase()) ||
+          '';
+
+        return resolvedImg ? { ...p, image: resolvedImg, imageUrl: resolvedImg } : p;
+      });
 
     const activeRecipeCards = (recipes || [])
       .filter((r) => r.status === 'Active' && r.isAvailable !== false)
@@ -833,6 +867,7 @@ export default function App() {
         const rid = String(r._id || r.id);
         const hasKnownServings = r.maxServings !== null && r.maxServings !== undefined;
         const available = r.isAvailable !== false && (!hasKnownServings || Number(r.maxServings) > 0);
+        const recipeImg = String(r.image || r.imageUrl || '').trim();
         return {
           _id: `recipe_${rid}`,
           id: `recipe_${rid}`,
@@ -842,7 +877,8 @@ export default function App() {
           name: r.dishName,
           category: r.category || 'Main Course',
           price: Number(r.sellingPrice || 0),
-          image: r.image || '',
+          image: recipeImg,
+          imageUrl: recipeImg,
           instructions: r.instructions || '',
           trackStock: true,
           stockTracking: true,
@@ -890,7 +926,7 @@ export default function App() {
       await loadBackendRecipes(activePortalToken);
       await loadSavedOrders(activePortalToken);
       await loadActiveTables(activePortalToken);
-    };
+      };
     initialize();
   }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables, activePortalToken]);
 
@@ -901,25 +937,38 @@ export default function App() {
       loadSavedOrders();
       loadActiveTables();
     };
+    const handleRecipesUpdated = () => {
+      loadBackendProducts();
+      loadBackendRecipes();
+    };
     const handleTablesUpdated = () => {
       loadActiveTables();
+    };
+    const handleFocusRefresh = () => {
+      loadActiveTables();
+      loadBackendProducts();
+      loadBackendRecipes();
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         loadActiveTables();
+        loadBackendProducts();
+        loadBackendRecipes();
       }
     };
 
     window.addEventListener('laban_order_updated', handleOrderUpdated);
+    window.addEventListener('laban_recipes_updated', handleRecipesUpdated);
     window.addEventListener('laban_order_created', handleTablesUpdated);
     window.addEventListener('laban_tables_updated', handleTablesUpdated);
-    window.addEventListener('focus', handleTablesUpdated);
+    window.addEventListener('focus', handleFocusRefresh);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('laban_order_updated', handleOrderUpdated);
+      window.removeEventListener('laban_recipes_updated', handleRecipesUpdated);
       window.removeEventListener('laban_order_created', handleTablesUpdated);
       window.removeEventListener('laban_tables_updated', handleTablesUpdated);
-      window.removeEventListener('focus', handleTablesUpdated);
+      window.removeEventListener('focus', handleFocusRefresh);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables]);
@@ -986,6 +1035,17 @@ export default function App() {
       localStorage.setItem('laban_cashier_user', JSON.stringify(user));
       navigateTo('pos');
     }
+
+    try {
+      const savedRedirect = sessionStorage.getItem('laban_redirect_after_login');
+      if (savedRedirect) {
+        sessionStorage.removeItem('laban_redirect_after_login');
+        const savedMode = getInitialViewMode(savedRedirect);
+        if (savedMode !== 'login' && isRoleAllowedForMode(resolvedRole, savedMode)) {
+          navigateTo(savedMode, true);
+        }
+      }
+    } catch {}
   };
 
   const handleLogout = async () => {
@@ -1182,7 +1242,7 @@ export default function App() {
       cartItems: [],
       isHeld: false,
       createdAt: new Date().toISOString(),
-    };
+      };
 
     setOpenBills((prev) => [...prev, newBill]);
     setActiveBillId(newId);
@@ -1255,7 +1315,7 @@ export default function App() {
         cartItems: combinedItems,
         isHeld: false,
         title: `${target.title} (Merged)`,
-      };
+        };
 
       // Remove source bill and update target
       return prev
@@ -1462,7 +1522,7 @@ export default function App() {
                 variants: nextVariants,
                 stockQuantity: totalVarStock,
                 stock: totalVarStock,
-              };
+                };
             }
 
             const totalQty = soldLines.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
@@ -1473,7 +1533,7 @@ export default function App() {
               stockQuantity: nextStock,
               stock: nextStock,
               isAvailable: nextStock > 0 ? (prod.isAvailable !== false) : false,
-            };
+              };
           })
         );
       }
@@ -1921,6 +1981,7 @@ export default function App() {
             order={activeKOTOrder}
             kotOverride={kotOverrideData}
             settings={settings}
+            waiterName={verifiedUser?.name || ''}
             isReprint={isReprintMode}
             autoPrint={autoPrintTrigger}
             initialMode={kotInitialMode}
@@ -2001,6 +2062,19 @@ export default function App() {
       <SuperAdminDashboard
         token={superAdminToken}
         user={verifiedUser}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  // Render Authenticated Change Password View (/change-password)
+  if (viewMode === 'change-password') {
+    const homeMode = getHomeModeForRole(verifiedRole);
+    return (
+      <ChangePasswordPage
+        token={activePortalToken}
+        currentUser={verifiedUser}
+        onBackToWorkspace={() => navigateTo(homeMode, true)}
         onLogout={handleLogout}
       />
     );
@@ -2107,17 +2181,56 @@ export default function App() {
     }
 
     return (
-      <WaiterDashboard
-        user={verifiedUser}
-        token={waiterToken || managerToken || adminToken}
-        products={products}
-        onLogout={handleLogout}
-        onOpenProfile={() => navigateTo('profile')}
-        onSendKOT={(order) => {
-          setActiveKOTOrder(order);
-          setAutoPrintTrigger(true);
-        }}
-      />
+      <>
+        <WaiterDashboard
+          user={verifiedUser}
+          token={waiterToken || managerToken || adminToken}
+          products={posCatalogItems}
+          tables={activeTables}
+          settings={settings}
+          onLogout={handleLogout}
+          onOpenProfile={() => navigateTo('profile')}
+          onOrderCompleted={() => {
+            loadBackendProducts();
+            loadBackendRecipes();
+            loadActiveTables();
+            loadSavedOrders();
+          }}
+          onSendKOT={(order, kotOverride = null, isReprint = false) => {
+            setKotOverrideData(kotOverride);
+            setKotInitialMode('kot');
+            setAllowBillInModal(false);
+            setAllowKotInModal(true);
+            setActiveKOTOrder(order);
+            setIsReprintMode(Boolean(isReprint));
+            setAutoPrintTrigger(!isReprint);
+          }}
+        />
+
+        {activeKOTOrder && (
+          <KOTModal
+            order={activeKOTOrder}
+            kotOverride={kotOverrideData}
+            settings={settings}
+            waiterName={verifiedUser?.name || ''}
+            isReprint={isReprintMode}
+            autoPrint={autoPrintTrigger}
+            initialMode={kotInitialMode}
+            allowBillPrint={false}
+            allowKotPrint={true}
+            onClose={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+            }}
+            onNewOrder={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+            }}
+          />
+        )}
+      </>
     );
   }
 
