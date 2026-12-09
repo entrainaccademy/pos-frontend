@@ -29,3 +29,15 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Any other environment files (only an example file may be committed)
+.env.*
+!.env.example
+
+# Key material and database exports
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.bson
