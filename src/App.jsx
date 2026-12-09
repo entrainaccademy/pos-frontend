@@ -1827,9 +1827,31 @@ export default function App() {
     setShowHistoryModal(false);
   };
 
-  const handleOpenHistoryModal = () => {
+  const handleOpenHistoryModal = useCallback(() => {
     navigateTo('orders');
-  };
+  }, [navigateTo]);
+
+  const handleOpenMergeModal = useCallback(() => setShowMergeModal(true), []);
+  const handleRetryCatalogLoad = useCallback(() => {
+    loadBackendProducts();
+    loadBackendRecipes();
+  }, [loadBackendProducts, loadBackendRecipes]);
+  const handleOpenEditCartItem = useCallback((item) => setBillItemToUpdate(item), []);
+  const handleCancelAddItems = useCallback(() => {
+    setAddingToOrder(null);
+    updateActiveBill((b) => ({ ...b, cartItems: [] }));
+  }, [updateActiveBill]);
+  const handleClearOrderError = useCallback(() => setOrderError(null), []);
+  const handleProceedToTableSelect = useCallback((draft) => {
+    setOrderError(null);
+    setPendingTableDraft(draft);
+    navigateTo('table-select');
+  }, [navigateTo]);
+  const handleOpenTablesFromPOS = useCallback(() => {
+    setOrderError(null);
+    setPendingTableDraft(null);
+    navigateTo('table-select');
+  }, [navigateTo]);
 
   // Selective idle preload of KOT/receipt print modal only for Cashier & Waiter workflows
   useEffect(() => {
@@ -2540,7 +2562,7 @@ export default function App() {
         handleHoldCurrentBill={handleHoldCurrentBill}
         handleNewBill={handleNewBill}
         handleCloseBill={handleCloseBill}
-        onOpenMergeModal={() => setShowMergeModal(true)}
+        onOpenMergeModal={handleOpenMergeModal}
         activeItemCount={activeItemCount}
         activeCartTotal={activeCartTotal}
         posCatalogItems={posCatalogItems}
@@ -2550,38 +2572,24 @@ export default function App() {
         handleOpenMenuManagement={handleOpenMenuManagement}
         isLoadingProducts={isLoadingProducts}
         catalogError={catalogError}
-        onRetryLoad={() => {
-          loadBackendProducts();
-          loadBackendRecipes();
-        }}
+        onRetryLoad={handleRetryCatalogLoad}
         cashierName={adminUser?.name || 'Cashier'}
         handleUpdateQuantity={handleUpdateQuantity}
         handleRemoveItem={handleRemoveItem}
-        onOpenEditItem={(item) => setBillItemToUpdate(item)}
+        onOpenEditItem={handleOpenEditCartItem}
         handleClearCart={handleClearCart}
         activeBill={activeBill}
         updateActiveBill={updateActiveBill}
         activeTables={activeTables}
         addingToOrder={addingToOrder}
-        onCancelAddItems={() => {
-          setAddingToOrder(null);
-          updateActiveBill((b) => ({ ...b, cartItems: [] }));
-        }}
+        onCancelAddItems={handleCancelAddItems}
         handleAddItemsToExistingOrder={handleAddItemsToExistingOrder}
         handleConfirmOrder={handleConfirmOrder}
         isSubmittingOrder={isSubmittingOrder}
         orderError={orderError}
-        onClearError={() => setOrderError(null)}
-        onProceedToTableSelect={(draft) => {
-          setOrderError(null);
-          setPendingTableDraft(draft);
-          navigateTo('table-select');
-        }}
-        onOpenTables={() => {
-          setOrderError(null);
-          setPendingTableDraft(null);
-          navigateTo('table-select');
-        }}
+        onClearError={handleClearOrderError}
+        onProceedToTableSelect={handleProceedToTableSelect}
+        onOpenTables={handleOpenTablesFromPOS}
         settings={settings}
         showMenuManagementModal={showMenuManagementModal}
         handleOpenHistoryModal={handleOpenHistoryModal}

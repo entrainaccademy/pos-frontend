@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, memo } from 'react';
 import ProductCatalog from './ProductCatalog';
 import OrderSummary from './OrderSummary';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -17,13 +17,14 @@ import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../services/realtime';
 import {
   upsertRealtimeOrder,
   applyOrderEventToTablesList,
   applyTableRealtimeEvent,
   applyMenuRealtimePatch,
+  createConnectionAwareSyncController,
 } from '../utils/realtimeSync';
 
 function buildCatalogFromSources(rawProducts = [], rawRecipes = [], rawMasterCategories = []) {
@@ -169,6 +170,102 @@ function TableIcon({ status = 'Available', isSelected = false, className = 'w-7 
     </svg>
   );
 }
+
+const WaiterTableChip = memo(function WaiterTableChip({
+  tbl,
+  isSelected,
+  draftCount,
+  onSelect,
+}) {
+  const cap = Number(tbl.capacity || 0);
+  const capLabel = cap > 0 ? `${cap} ${cap === 1 ? 'seat' : 'seats'}` : '';
+
+  const cardStyle =
+    tbl.displayStatus === 'Occupied'
+      ? 'border-amber-200 bg-amber-50/40 hover:border-amber-300'
+      : tbl.displayStatus === 'Billed'
+      ? 'border-blue-200 bg-blue-50/40 hover:border-blue-300'
+      : 'border-slate-200 bg-white hover:bg-slate-50';
+
+  const dotClass =
+    tbl.displayStatus === 'Occupied'
+      ? 'bg-amber-500'
+      : tbl.displayStatus === 'Billed'
+      ? 'bg-indigo-600'
+      : 'bg-emerald-500';
+
+  const statusTextClass =
+    tbl.displayStatus === 'Occupied'
+      ? 'text-amber-700'
+      : tbl.displayStatus === 'Billed'
+      ? 'text-indigo-700'
+      : 'text-slate-600';
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(tbl)}
+      className={`relative w-full aspect-square lg:w-auto lg:aspect-auto lg:h-11 px-1.5 py-1.5 lg:px-3.5 lg:py-0 rounded border flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 text-center lg:text-left transition-colors cursor-pointer lg:shrink-0 min-w-0 ${
+        isSelected
+          ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500'
+          : cardStyle
+      }`}
+      title={`${tbl.name}${capLabel ? ` (${capLabel})` : ''} - ${tbl.displayStatus}`}
+    >
+      <span className={`lg:hidden absolute top-2 right-2 h-2 w-2 rounded-full ${dotClass}`} />
+      {draftCount > 0 && (
+        <span className="lg:hidden absolute top-1.5 left-1.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">
+          {draftCount}
+        </span>
+      )}
+
+      <span className="lg:hidden flex flex-col items-center justify-center gap-1 w-full min-w-0">
+        <TableIcon
+          status={tbl.displayStatus}
+          isSelected={isSelected}
+          className="w-9 h-6 shrink-0"
+        />
+        <span className="text-xs sm:text-sm font-bold text-slate-900 truncate w-full leading-tight">
+          {tbl.name}
+        </span>
+        <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate w-full leading-none">
+          {capLabel || tbl.displayStatus}
+        </span>
+      </span>
+
+      <span className="hidden lg:inline-flex items-center justify-start gap-2 min-w-0">
+        <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
+        <TableIcon
+          status={tbl.displayStatus}
+          isSelected={isSelected}
+          className="w-7 h-5 shrink-0"
+        />
+        <span className="text-xs sm:text-sm font-bold text-slate-900 truncate leading-none">
+          {tbl.name}
+        </span>
+      </span>
+
+      <span className={`hidden lg:inline text-[11px] font-medium leading-none ${statusTextClass}`}>
+        {tbl.displayStatus}
+      </span>
+      {capLabel && (
+        <span className="hidden lg:inline text-[10px] font-medium text-slate-500 shrink-0">
+          &bull; {capLabel}
+        </span>
+      )}
+      {tbl.activeOrder?.orderNumber && tbl.displayStatus === 'Occupied' && (
+        <span className="hidden lg:inline rounded bg-white px-1 py-0.2 font-mono text-[10px] text-orange-800 border border-orange-200">
+          {tbl.activeOrder.orderNumber}
+        </span>
+      )}
+      {draftCount > 0 && (
+        <span className="hidden lg:inline-flex rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white shrink-0">
+          {draftCount}
+        </span>
+      )}
+    </button>
+  );
+});
 
 export default function WaiterDashboard({
   user,
@@ -369,14 +466,14 @@ export default function WaiterDashboard({
       });
     };
 
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (isRealtimeConnected()) return;
-      const now = Date.now();
-      if (now - lastTabSyncAt < 1500) return;
-      lastTabSyncAt = now;
-      loadData({ silent: true });
-    };
+    const syncController = createConnectionAwareSyncController({
+      syncFn: () => loadData({ silent: true }),
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     const unsubOrders = subscribeRealtimeEvents(
       [
@@ -406,32 +503,13 @@ export default function WaiterDashboard({
       ],
       handleMenuEvent
     );
-    const unsubReconnect = onRealtimeReconnect(() => loadData({ silent: true }));
-
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
-
-    const disconnectPollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !isRealtimeConnected()) {
-        loadData({ silent: true });
-      }
-    }, 15000);
-    const safetyPollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        loadData({ silent: true });
-      }
-    }, 60000);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
       unsubOrders();
       unsubTables();
       unsubMenu();
-      unsubReconnect();
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      clearInterval(disconnectPollTimer);
-      clearInterval(safetyPollTimer);
+      syncController.destroy();
     };
   }, [loadData, token]);
 
@@ -934,94 +1012,15 @@ export default function WaiterDashboard({
                     const tId = String(tbl._id || tbl.id);
                     const isSelected = String(selectedTableId || '') === tId;
                     const draftCount = (tableCarts[tId] || []).reduce((s, x) => s + (x.quantity || 1), 0);
-                    const cap = Number(tbl.capacity || 0);
-                    const capLabel = cap > 0 ? `${cap} ${cap === 1 ? 'seat' : 'seats'}` : '';
-
-                    const cardStyle =
-                      tbl.displayStatus === 'Occupied'
-                        ? 'border-amber-200 bg-amber-50/40 hover:border-amber-300'
-                        : tbl.displayStatus === 'Billed'
-                        ? 'border-blue-200 bg-blue-50/40 hover:border-blue-300'
-                        : 'border-slate-200 bg-white hover:bg-slate-50';
-
-                    const dotClass =
-                      tbl.displayStatus === 'Occupied'
-                        ? 'bg-amber-500'
-                        : tbl.displayStatus === 'Billed'
-                        ? 'bg-indigo-600'
-                        : 'bg-emerald-500';
-
-                    const statusTextClass =
-                      tbl.displayStatus === 'Occupied'
-                        ? 'text-amber-700'
-                        : tbl.displayStatus === 'Billed'
-                        ? 'text-indigo-700'
-                        : 'text-slate-600';
 
                     return (
-                      <button
+                      <WaiterTableChip
                         key={tId}
-                        type="button"
-                        onClick={() => handleSelectTable(tbl)}
-                        className={`relative w-full aspect-square lg:w-auto lg:aspect-auto lg:h-11 px-1.5 py-1.5 lg:px-3.5 lg:py-0 rounded border flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-0.5 lg:gap-2 text-center lg:text-left transition-colors cursor-pointer lg:shrink-0 min-w-0 ${
-                          isSelected
-                            ? 'border-orange-500 bg-orange-50 ring-1 ring-orange-500'
-                            : cardStyle
-                        }`}
-                        title={`${tbl.name}${capLabel ? ` (${capLabel})` : ''} - ${tbl.displayStatus}`}
-                      >
-                        <span className={`lg:hidden absolute top-2 right-2 h-2 w-2 rounded-full ${dotClass}`} />
-                        {draftCount > 0 && (
-                          <span className="lg:hidden absolute top-1.5 left-1.5 rounded-full bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">
-                            {draftCount}
-                          </span>
-                        )}
-
-                        <span className="lg:hidden flex flex-col items-center justify-center gap-1 w-full min-w-0">
-                          <TableIcon
-                            status={tbl.displayStatus}
-                            isSelected={isSelected}
-                            className="w-9 h-6 shrink-0"
-                          />
-                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate w-full leading-tight">
-                            {tbl.name}
-                          </span>
-                          <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate w-full leading-none">
-                            {capLabel || tbl.displayStatus}
-                          </span>
-                        </span>
-
-                        <span className="hidden lg:inline-flex items-center justify-start gap-2 min-w-0">
-                          <span className={`h-2 w-2 rounded-full shrink-0 ${dotClass}`} />
-                          <TableIcon
-                            status={tbl.displayStatus}
-                            isSelected={isSelected}
-                            className="w-7 h-5 shrink-0"
-                          />
-                          <span className="text-xs sm:text-sm font-bold text-slate-900 truncate leading-none">
-                            {tbl.name}
-                          </span>
-                        </span>
-
-                        <span className={`hidden lg:inline text-[11px] font-medium leading-none ${statusTextClass}`}>
-                          {tbl.displayStatus}
-                        </span>
-                        {capLabel && (
-                          <span className="hidden lg:inline text-[10px] font-medium text-slate-500 shrink-0">
-                            &bull; {capLabel}
-                          </span>
-                        )}
-                        {tbl.activeOrder?.orderNumber && tbl.displayStatus === 'Occupied' && (
-                          <span className="hidden lg:inline rounded bg-white px-1 py-0.2 font-mono text-[10px] text-orange-800 border border-orange-200">
-                            {tbl.activeOrder.orderNumber}
-                          </span>
-                        )}
-                        {draftCount > 0 && (
-                          <span className="hidden lg:inline-flex rounded-full bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white shrink-0">
-                            {draftCount}
-                          </span>
-                        )}
-                      </button>
+                        tbl={tbl}
+                        isSelected={isSelected}
+                        draftCount={draftCount}
+                        onSelect={handleSelectTable}
+                      />
                     );
                   })}
                 </div>

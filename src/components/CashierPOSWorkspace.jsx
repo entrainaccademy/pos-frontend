@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import BillManagerBar from './BillManagerBar';
 import ProductCatalog from './ProductCatalog';
 import OrderSummary from './OrderSummary';
 import POSNavRail from './POSNavRail';
 
-export default function CashierPOSWorkspace({
+function CashierPOSWorkspace({
   mobileTab,
   setMobileTab,
   handleNavigateRail,
@@ -216,3 +217,5 @@ export default function CashierPOSWorkspace({
     </div>
   );
 }
+
+export default memo(CashierPOSWorkspace);

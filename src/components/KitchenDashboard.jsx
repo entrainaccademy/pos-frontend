@@ -1,12 +1,109 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
 import { fetchSavedOrders, updateOrderStatus } from '../services/api';
 import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../services/realtime';
-import { upsertRealtimeOrder } from '../utils/realtimeSync';
+import { upsertRealtimeOrder, createConnectionAwareSyncController } from '../utils/realtimeSync';
+
+const KitchenTicketCard = memo(function KitchenTicketCard({
+  order,
+  currentStatus,
+  onUpdateStatus,
+}) {
+  const isPreparing = currentStatus === 'PREPARING';
+  const isReady = currentStatus === 'READY';
+  const isServed = currentStatus === 'SERVED';
+
+  const cardBorder = isReady
+    ? 'border-emerald-500/50 bg-slate-800'
+    : isPreparing
+    ? 'border-amber-500/50 bg-slate-800'
+    : 'border-slate-700 bg-slate-800';
+
+  return (
+    <div className={`rounded-lg border ${cardBorder} p-3.5 flex flex-col justify-between shadow-xs transition-colors`}>
+      {/* Ticket Header */}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between border-b border-slate-700 pb-2">
+          <div>
+            <span className="font-mono text-sm font-bold text-orange-400">
+              {order.pickupToken || order.orderNumber?.slice(-4)}
+            </span>
+            <div className="text-[11px] font-medium text-slate-300">
+              {order.serviceType === 'Dine in' ? `Table: ${order.tableNumber || 'Dine In'}` : 'Takeaway'}
+            </div>
+          </div>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border ${
+              isReady
+                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                : isPreparing
+                ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+                : 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+            }`}
+          >
+            {currentStatus}
+          </span>
+        </div>
+
+        {/* Special Kitchen Instructions */}
+        {order.kitchenNotes && (
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] font-medium text-amber-300">
+            Notes: {order.kitchenNotes}
+          </div>
+        )}
+
+        {/* Item lines */}
+        <div className="space-y-1.5 py-1">
+          {(order.items || []).map((it, idx) => (
+            <div key={idx} className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-200">{it.name}</span>
+              <span className="h-5 w-5 rounded bg-slate-700 flex items-center justify-center font-bold text-white text-[11px]">
+                {it.quantity}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Ticket Action Buttons */}
+      <div className="pt-3 border-t border-slate-700 mt-3 grid grid-cols-2 gap-2">
+        {!isPreparing && !isReady && !isServed && (
+          <button
+            type="button"
+            onClick={() => onUpdateStatus(order._id || order.orderNumber, 'PREPARING')}
+            className="col-span-2 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer"
+          >
+            Start Preparing
+          </button>
+        )}
+
+        {isPreparing && (
+          <button
+            type="button"
+            onClick={() => onUpdateStatus(order._id || order.orderNumber, 'READY')}
+            className="col-span-2 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer"
+          >
+            Mark Ready
+          </button>
+        )}
+
+        {isReady && (
+          <button
+            type="button"
+            onClick={() => onUpdateStatus(order._id || order.orderNumber, 'SERVED')}
+            className="col-span-2 py-1.5 rounded-md bg-slate-700 hover:bg-slate-600 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+          >
+            Mark as Served
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 export default function KitchenDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
@@ -60,28 +157,26 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
       ],
       syncFromSocket
     );
-    const unsubReconnect = onRealtimeReconnect(() => {
-      setTicketStatuses({});
-      loadKitchenOrders();
-    });
 
-    // Fallback polling: run rarely when Socket.IO is healthy, more often only if disconnected
-    const interval = setInterval(() => {
-      if (!isRealtimeConnected()) {
-        loadKitchenOrders();
-      }
-    }, 15000);
-    const safetyInterval = setInterval(loadKitchenOrders, 60000);
+    const syncController = createConnectionAwareSyncController({
+      syncFn: () => {
+        setTicketStatuses({});
+        return loadKitchenOrders();
+      },
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     return () => {
       unsubEvents();
-      unsubReconnect();
-      clearInterval(interval);
-      clearInterval(safetyInterval);
+      syncController.destroy();
     };
   }, [loadKitchenOrders]);
 
-  const handleUpdateStatus = async (orderId, newStatus) => {
+  const handleUpdateStatus = useCallback(async (orderId, newStatus) => {
     setTicketStatuses((prev) => ({
       ...prev,
       [orderId]: newStatus,
@@ -96,23 +191,31 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
     } catch (err) {
       console.warn('Kitchen status sync warning:', err.message);
     }
-  };
+  }, [token]);
 
-  const getOrderStatus = (order) => {
+  const getOrderStatus = useCallback((order) => {
     const custom = ticketStatuses[order._id || order.orderNumber];
     if (custom) return custom;
     return order.orderStatus || 'CONFIRMED';
-  };
+  }, [ticketStatuses]);
 
-  const filteredOrders = orders.filter((o) => {
-    const status = getOrderStatus(o);
-    if (filter === 'active') return status !== 'SERVED';
-    if (filter === 'preparing') return status === 'PREPARING';
-    if (filter === 'ready') return status === 'READY';
-    return true;
-  });
-
-  const activeCount = orders.filter((o) => getOrderStatus(o) !== 'SERVED').length;
+  const { filteredOrders, activeCount } = useMemo(() => {
+    let active = 0;
+    const filtered = [];
+    for (const o of orders) {
+      const status = ticketStatuses[o._id || o.orderNumber] || o.orderStatus || 'CONFIRMED';
+      if (status !== 'SERVED') active++;
+      if (
+        filter === 'all' ||
+        (filter === 'active' && status !== 'SERVED') ||
+        (filter === 'preparing' && status === 'PREPARING') ||
+        (filter === 'ready' && status === 'READY')
+      ) {
+        filtered.push(o);
+      }
+    }
+    return { filteredOrders: filtered, activeCount: active };
+  }, [orders, ticketStatuses, filter]);
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans select-none">
@@ -209,102 +312,14 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {filteredOrders.map((order) => {
-              const currentStatus = getOrderStatus(order);
-              const isPreparing = currentStatus === 'PREPARING';
-              const isReady = currentStatus === 'READY';
-              const isServed = currentStatus === 'SERVED';
-
-              const cardBorder = isReady
-                ? 'border-emerald-500/50 bg-slate-800'
-                : isPreparing
-                ? 'border-amber-500/50 bg-slate-800'
-                : 'border-slate-700 bg-slate-800';
-
-              return (
-                <div
-                  key={order._id || order.orderNumber}
-                  className={`rounded-lg border ${cardBorder} p-3.5 flex flex-col justify-between shadow-xs transition-colors`}
-                >
-                  {/* Ticket Header */}
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between border-b border-slate-700 pb-2">
-                      <div>
-                        <span className="font-mono text-sm font-bold text-orange-400">
-                          {order.pickupToken || order.orderNumber?.slice(-4)}
-                        </span>
-                        <div className="text-[11px] font-medium text-slate-300">
-                          {order.serviceType === 'Dine in' ? `Table: ${order.tableNumber || 'Dine In'}` : 'Takeaway'}
-                        </div>
-                      </div>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border ${
-                          isReady
-                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
-                            : isPreparing
-                            ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
-                            : 'bg-rose-500/20 text-rose-400 border-rose-500/40'
-                        }`}
-                      >
-                        {currentStatus}
-                      </span>
-                    </div>
-
-                    {/* Special Kitchen Instructions */}
-                    {order.kitchenNotes && (
-                      <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] font-medium text-amber-300">
-                        Notes: {order.kitchenNotes}
-                      </div>
-                    )}
-
-                    {/* Item lines */}
-                    <div className="space-y-1.5 py-1">
-                      {(order.items || []).map((it, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-slate-200">{it.name}</span>
-                          <span className="h-5 w-5 rounded bg-slate-700 flex items-center justify-center font-bold text-white text-[11px]">
-                            {it.quantity}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Ticket Action Buttons */}
-                  <div className="pt-3 border-t border-slate-700 mt-3 grid grid-cols-2 gap-2">
-                    {!isPreparing && !isReady && !isServed && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateStatus(order._id || order.orderNumber, 'PREPARING')}
-                        className="col-span-2 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer"
-                      >
-                        Start Preparing
-                      </button>
-                    )}
-
-                    {isPreparing && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateStatus(order._id || order.orderNumber, 'READY')}
-                        className="col-span-2 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer"
-                      >
-                        Mark Ready
-                      </button>
-                    )}
-
-                    {isReady && (
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateStatus(order._id || order.orderNumber, 'SERVED')}
-                        className="col-span-2 py-1.5 rounded-md bg-slate-700 hover:bg-slate-600 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
-                      >
-                        Mark as Served
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {filteredOrders.map((order) => (
+              <KitchenTicketCard
+                key={order._id || order.orderNumber}
+                order={order}
+                currentStatus={getOrderStatus(order)}
+                onUpdateStatus={handleUpdateStatus}
+              />
+            ))}
           </div>
         )}
       </main>

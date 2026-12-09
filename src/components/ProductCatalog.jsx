@@ -1,7 +1,146 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback, useDeferredValue, memo } from 'react';
 import { getProductImageUrl, STANDARD_PLACEHOLDER_IMAGE } from '../utils/productImages';
 
-export default function ProductCatalog({
+const ProductCard = memo(function ProductCard({
+  product,
+  qtyInCart,
+  onSelectProduct,
+}) {
+  const isVariantProduct =
+    product.itemType === 'variants' && Array.isArray(product.variants) && product.variants.length > 0;
+  const trackStock = Boolean(product.stockTracking || product.trackStock);
+
+  const isOutOfStock =
+    product.isAvailable === false ||
+    (isVariantProduct
+      ? product.variants.every(
+          (v) => v.isAvailable === false || (trackStock && Number(v.stockQuantity ?? 0) <= 0)
+        )
+      : trackStock && Number(product.stockQuantity) <= 0);
+
+  const imageUrl = getProductImageUrl(product);
+  const variantPrices = isVariantProduct
+    ? product.variants.map((v) => Number(v.price || 0)).filter((x) => !isNaN(x))
+    : [];
+  const minPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : Number(product.price || 0);
+  const maxPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : Number(product.price || 0);
+
+  const handleClick = () => {
+    if (isOutOfStock) return;
+    onSelectProduct(product, isVariantProduct);
+  };
+
+  return (
+    <div
+      onClick={handleClick}
+      role="button"
+      tabIndex={isOutOfStock ? -1 : 0}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !isOutOfStock) {
+          e.preventDefault();
+          handleClick();
+        }
+      }}
+      className={`group relative flex select-none flex-col justify-between rounded-md bg-white p-1.5 sm:p-2 border border-slate-200 transition-colors hover:border-orange-300 ${
+        isOutOfStock
+          ? 'cursor-not-allowed opacity-70'
+          : 'cursor-pointer hover:bg-slate-50/50'
+      }`}
+    >
+      {/* Photo container */}
+      <div className="h-14 sm:h-28 w-full rounded overflow-hidden relative mb-1 sm:mb-1.5 bg-slate-100">
+        <img
+          src={imageUrl}
+          alt={product.name}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
+              e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
+            }
+          }}
+          className="w-full h-full object-cover"
+        />
+
+        {/* Popular Tag */}
+        {product.popular && !isOutOfStock && (
+          <span className="hidden sm:inline-block absolute top-1.5 left-1.5 rounded bg-amber-50/95 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+            Popular
+          </span>
+        )}
+
+        {/* Out of Stock Overlay */}
+        {isOutOfStock && (
+          <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
+            <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
+              Out of Stock
+            </span>
+          </div>
+        )}
+
+        {/* Variant indicator */}
+        {isVariantProduct && !isOutOfStock && (
+          <span className="absolute top-1.5 right-1.5 rounded bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            {product.variants.length} Variants
+          </span>
+        )}
+
+        {/* Quantity In Cart Indicator Badge */}
+        {qtyInCart > 0 && !isOutOfStock && (
+          <span className="absolute bottom-1.5 left-1.5 rounded bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+            {qtyInCart} in order
+          </span>
+        )}
+      </div>
+
+      {/* Product Name & Optional Description */}
+      <div className="flex-1 min-w-0">
+        <h3 className="text-[11px] sm:text-sm font-semibold text-slate-900 truncate leading-tight group-hover:text-orange-600">
+          {product.name}
+        </h3>
+        {product.description ? (
+          <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500 line-clamp-1">
+            {product.description}
+          </p>
+        ) : product.category ? (
+          <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400 truncate">
+            {product.category}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Price in ₹ + Easy (+) Add Button */}
+      <div className="mt-1 sm:mt-1.5 sm:pt-1.5 flex items-center justify-between gap-1 sm:border-t sm:border-slate-100">
+        <span className="text-[11px] sm:text-sm font-bold text-orange-600 tabular-nums truncate">
+          {isVariantProduct
+            ? minPrice === maxPrice
+              ? `₹${minPrice}`
+              : `₹${minPrice}–${maxPrice}`
+            : `₹${product.price}`}
+        </span>
+
+        <button
+          type="button"
+          disabled={isOutOfStock}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleClick();
+          }}
+          aria-label={`Add ${product.name}`}
+          className={`shrink-0 flex items-center justify-center rounded font-bold text-xs sm:text-base leading-none transition-colors h-7 w-7 sm:h-9 sm:w-9 lg:h-8 lg:w-8 ${
+            isOutOfStock
+              ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              : 'bg-orange-500 text-white hover:bg-orange-600 active:bg-orange-700 cursor-pointer'
+          }`}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+});
+
+function ProductCatalog({
   products = [],
   cartItems = [],
   onAddToCart,
@@ -14,7 +153,19 @@ export default function ProductCatalog({
 }) {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
   const [variantModalProduct, setVariantModalProduct] = useState(null);
+
+  const handleSelectProduct = useCallback(
+    (product, isVariantProduct) => {
+      if (isVariantProduct) {
+        setVariantModalProduct(product);
+      } else if (onAddToCart) {
+        onAddToCart(product);
+      }
+    },
+    [onAddToCart]
+  );
 
   // Count how many of each item (and per-variant + parent total) is currently in the cart
   const { itemCountsInCart, variantCountsInCart } = useMemo(() => {
@@ -32,42 +183,42 @@ export default function ProductCatalog({
     return { itemCountsInCart: parentMap, variantCountsInCart: variantMap };
   }, [cartItems]);
 
-  // Dynamically compute available categories from products
-  const categoryList = useMemo(() => {
-    const set = new Set();
-    products.forEach((p) => {
-      if (p.category) set.add(p.category);
-    });
-
-    const dynamic = Array.from(set);
-    // Standard order with All at start
-    const result = [{ id: 'All', label: 'All' }];
-    dynamic.forEach((cat) => {
-      result.push({
-        id: cat,
-        label: cat,
+  // Pre-compute saleable items + lowercase search strings once per products reference change
+  const { categoryList, indexedSaleableProducts } = useMemo(() => {
+    const catSet = new Set();
+    const saleable = [];
+    for (const product of products) {
+      if (product.category) catSet.add(product.category);
+      if (product.isAvailable === false || product.status === 'Inactive' || product.isDeleted) {
+        continue;
+      }
+      if (product.itemType === 'category' || product.isCategory === true) {
+        continue;
+      }
+      saleable.push({
+        product,
+        nameLower: String(product.name || '').toLowerCase(),
+        descLower: product.description ? String(product.description).toLowerCase() : '',
       });
-    });
-    return result;
+    }
+    const categories = [{ id: 'All', label: 'All' }];
+    catSet.forEach((cat) => categories.push({ id: cat, label: cat }));
+    return { categoryList: categories, indexedSaleableProducts: saleable };
   }, [products]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((product) => {
-      if (product.isAvailable === false || product.status === 'Inactive' || product.isDeleted) {
-        return false;
-      }
-      if (product.itemType === 'category' || product.isCategory === true) {
-        return false;
-      }
-      const matchesCategory =
-        selectedCategory === 'All' || product.category === selectedCategory;
-      const matchesSearch =
-        product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (product.description &&
-          product.description.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchesCategory && matchesSearch;
-    });
-  }, [products, selectedCategory, searchQuery]);
+    const q = deferredSearch.trim().toLowerCase();
+    if (selectedCategory === 'All' && !q) {
+      return indexedSaleableProducts.map((entry) => entry.product);
+    }
+    const out = [];
+    for (const entry of indexedSaleableProducts) {
+      if (selectedCategory !== 'All' && entry.product.category !== selectedCategory) continue;
+      if (q && !entry.nameLower.includes(q) && !entry.descLower.includes(q)) continue;
+      out.push(entry.product);
+    }
+    return out;
+  }, [indexedSaleableProducts, selectedCategory, deferredSearch]);
 
   return (
     <div className="flex flex-col gap-2.5 w-full max-w-full min-w-0">
@@ -191,143 +342,13 @@ export default function ProductCatalog({
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-1.5 sm:gap-2.5 w-full min-w-0">
           {filteredProducts.map((product) => {
             const pId = product.id || product._id;
-            const qtyInCart = itemCountsInCart[pId] || 0;
-            const isVariantProduct =
-              product.itemType === 'variants' && Array.isArray(product.variants) && product.variants.length > 0;
-            const trackStock = Boolean(product.stockTracking || product.trackStock);
-
-            const isOutOfStock =
-              product.isAvailable === false ||
-              (isVariantProduct
-                ? product.variants.every(
-                    (v) => v.isAvailable === false || (trackStock && Number(v.stockQuantity ?? 0) <= 0)
-                  )
-                : trackStock && Number(product.stockQuantity) <= 0);
-
-            const imageUrl = getProductImageUrl(product);
-            const variantPrices = isVariantProduct
-              ? product.variants.map((v) => Number(v.price || 0)).filter((x) => !isNaN(x))
-              : [];
-            const minPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : Number(product.price || 0);
-            const maxPrice = variantPrices.length > 0 ? Math.max(...variantPrices) : Number(product.price || 0);
-
-            const handleProductClick = () => {
-              if (isOutOfStock) return;
-              if (isVariantProduct) {
-                setVariantModalProduct(product);
-              } else {
-                onAddToCart(product);
-              }
-            };
-
             return (
-              <div
+              <ProductCard
                 key={pId}
-                onClick={handleProductClick}
-                role="button"
-                tabIndex={isOutOfStock ? -1 : 0}
-                onKeyDown={(e) => {
-                  if ((e.key === 'Enter' || e.key === ' ') && !isOutOfStock) {
-                    e.preventDefault();
-                    handleProductClick();
-                  }
-                }}
-                className={`group relative flex select-none flex-col justify-between rounded-md bg-white p-1.5 sm:p-2 border border-slate-200 transition-colors hover:border-orange-300 ${
-                  isOutOfStock
-                    ? 'cursor-not-allowed opacity-70'
-                    : 'cursor-pointer hover:bg-slate-50/50'
-                }`}
-              >
-                {/* Photo container */}
-                <div className="h-14 sm:h-28 w-full rounded overflow-hidden relative mb-1 sm:mb-1.5 bg-slate-100">
-                  <img
-                    src={imageUrl}
-                    alt={product.name}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
-                        e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-
-                  {/* Popular Tag */}
-                  {product.popular && !isOutOfStock && (
-                    <span className="hidden sm:inline-block absolute top-1.5 left-1.5 rounded bg-amber-50/95 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                      Popular
-                    </span>
-                  )}
-
-                  {/* Out of Stock Overlay */}
-                  {isOutOfStock && (
-                    <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
-                      <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-                        Out of Stock
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Variant indicator */}
-                  {isVariantProduct && !isOutOfStock && (
-                    <span className="absolute top-1.5 right-1.5 rounded bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                      {product.variants.length} Variants
-                    </span>
-                  )}
-
-                  {/* Quantity In Cart Indicator Badge */}
-                  {qtyInCart > 0 && !isOutOfStock && (
-                    <span className="absolute bottom-1.5 left-1.5 rounded bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      {qtyInCart} in order
-                    </span>
-                  )}
-                </div>
-
-                {/* Product Name & Optional Description */}
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-[11px] sm:text-sm font-semibold text-slate-900 truncate leading-tight group-hover:text-orange-600">
-                    {product.name}
-                  </h3>
-                  {product.description ? (
-                    <p className="hidden sm:block mt-0.5 text-[11px] text-slate-500 line-clamp-1">
-                      {product.description}
-                    </p>
-                  ) : product.category ? (
-                    <p className="hidden sm:block mt-0.5 text-[11px] text-slate-400 truncate">
-                      {product.category}
-                    </p>
-                  ) : null}
-                </div>
-
-                {/* Price in ₹ + Easy (+) Add Button */}
-                <div className="mt-1 sm:mt-1.5 sm:pt-1.5 flex items-center justify-between gap-1 sm:border-t sm:border-slate-100">
-                  <span className="text-[11px] sm:text-sm font-bold text-orange-600 tabular-nums truncate">
-                    {isVariantProduct
-                      ? minPrice === maxPrice
-                        ? `₹${minPrice}`
-                        : `₹${minPrice}–${maxPrice}`
-                      : `₹${product.price}`}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={isOutOfStock}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleProductClick();
-                    }}
-                    aria-label={`Add ${product.name}`}
-                    className={`shrink-0 flex items-center justify-center rounded font-bold text-xs sm:text-base leading-none transition-colors h-7 w-7 sm:h-9 sm:w-9 lg:h-8 lg:w-8 ${
-                      isOutOfStock
-                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                        : 'bg-orange-500 text-white hover:bg-orange-600 active:bg-orange-700 cursor-pointer'
-                    }`}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
+                product={product}
+                qtyInCart={itemCountsInCart[pId] || 0}
+                onSelectProduct={handleSelectProduct}
+              />
             );
           })}
         </div>
@@ -435,3 +456,5 @@ export default function ProductCatalog({
     </div>
   );
 }
+
+export default memo(ProductCatalog);

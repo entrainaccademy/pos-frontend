@@ -1,12 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { fetchFilteredOrders } from '../services/api';
 import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../services/realtime';
-import { upsertRealtimeOrder } from '../utils/realtimeSync';
+import { upsertRealtimeOrder, createConnectionAwareSyncController } from '../utils/realtimeSync';
 import {
   getKolkataTodayString,
   getKolkataYesterdayString,
@@ -96,14 +96,6 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
     const handleStorage = (e) => {
       if (e.key === 'laban_last_order_timestamp') triggerLoad();
     };
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (isRealtimeConnected()) return;
-      const now = Date.now();
-      if (now - lastTabSyncAt < 1500) return;
-      lastTabSyncAt = now;
-      triggerLoad();
-    };
 
     const unsubEvents = subscribeRealtimeEvents(
       [
@@ -117,29 +109,24 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
       ],
       handleSocketOrder
     );
-    const unsubReconnect = onRealtimeReconnect(handleSync);
+
+    const syncController = createConnectionAwareSyncController({
+      syncFn: triggerLoad,
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
-
-    const disconnectPollTimer = setInterval(() => {
-      if (!isRealtimeConnected()) {
-        triggerLoad();
-      }
-    }, 15000);
-    const pollTimer = setInterval(triggerLoad, 60000);
 
     return () => {
       unsubEvents();
-      unsubReconnect();
+      syncController.destroy();
       window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      clearInterval(disconnectPollTimer);
-      clearInterval(pollTimer);
     };
   }, []);
 
@@ -155,14 +142,17 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
     setSearchQuery('');
   };
 
-  const totalFilteredSales = orders.reduce(
-    (sum, ord) => sum + (Number(ord.total) || 0),
-    0
+  const totalFilteredSales = useMemo(
+    () => orders.reduce((sum, ord) => sum + (Number(ord.total) || 0), 0),
+    [orders]
   );
 
   // Pagination
   const totalPages = Math.ceil(orders.length / pageSize) || 1;
-  const paginatedOrders = orders.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const paginatedOrders = useMemo(
+    () => orders.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [orders, currentPage, pageSize]
+  );
 
   return (
     <div className="flex flex-col gap-4 text-slate-800 select-none">

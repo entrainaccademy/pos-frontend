@@ -20,6 +20,8 @@ let socketInstance = null;
 let activeToken = null;
 let hasEverConnected = false;
 let isDisconnectedAfterConnect = false;
+let hasReceivedRealtimeReady = false;
+let lastRealtimeEventAt = 0;
 
 const eventSubscribers = new Map(); // eventName -> Set<Function>
 const attachedEvents = new Set(); // eventNames currently bound on socketInstance
@@ -51,6 +53,7 @@ function attachEventDispatcher(eventName) {
   attachedEvents.add(eventName);
   socketInstance.on(eventName, (payload) => {
     const subs = eventSubscribers.get(eventName);
+    lastRealtimeEventAt = Date.now();
     if (!subs || subs.size === 0) return;
     for (const handler of subs) {
       try {
@@ -64,6 +67,27 @@ function attachEventDispatcher(eventName) {
 
 export function isRealtimeConnected() {
   return Boolean(socketInstance && socketInstance.connected);
+}
+
+/**
+ * Stricter readiness check than socket.connected alone:
+ * Requires active TCP/WebSocket connection AND server-confirmed `realtime:ready` handshake.
+ */
+export function isRealtimeHealthy() {
+  return Boolean(socketInstance && socketInstance.connected && hasReceivedRealtimeReady);
+}
+
+export function getRealtimeDebugStats() {
+  let subscriberHandlers = 0;
+  for (const set of eventSubscribers.values()) subscriberHandlers += set.size;
+  return {
+    connected: isRealtimeConnected(),
+    healthy: isRealtimeHealthy(),
+    attachedEvents: attachedEvents.size,
+    subscriberHandlers,
+    reconnectSubscribers: reconnectSubscribers.size,
+    lastRealtimeEventAt,
+  };
 }
 
 /**
@@ -92,6 +116,7 @@ export function connectRealtime(token) {
   activeToken = cleanToken;
   hasEverConnected = false;
   isDisconnectedAfterConnect = false;
+  hasReceivedRealtimeReady = false;
   attachedEvents.clear();
 
   const serverUrl = resolveSocketServerUrl();
@@ -124,7 +149,14 @@ export function connectRealtime(token) {
     }
   });
 
+  socketInstance.on('realtime:ready', () => {
+    hasReceivedRealtimeReady = true;
+    lastRealtimeEventAt = Date.now();
+    notifyStatusChange();
+  });
+
   socketInstance.on('disconnect', () => {
+    hasReceivedRealtimeReady = false;
     if (hasEverConnected) {
       isDisconnectedAfterConnect = true;
     }
@@ -132,6 +164,7 @@ export function connectRealtime(token) {
   });
 
   socketInstance.on('connect_error', (err) => {
+    hasReceivedRealtimeReady = false;
     if (hasEverConnected) {
       isDisconnectedAfterConnect = true;
     }
@@ -156,6 +189,7 @@ export function disconnectRealtime() {
   activeToken = null;
   hasEverConnected = false;
   isDisconnectedAfterConnect = false;
+  hasReceivedRealtimeReady = false;
   attachedEvents.clear();
 
   if (socketInstance) {

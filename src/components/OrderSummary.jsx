@@ -1,7 +1,100 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, memo } from 'react';
 import { getProductImageUrl, STANDARD_PLACEHOLDER_IMAGE } from '../utils/productImages';
 
-export default function OrderSummary({
+const CartItemRow = memo(function CartItemRow({
+  item,
+  pId,
+  isSubmittingOrder,
+  onUpdateQuantity,
+  onRemoveItem,
+  onOpenEditItem,
+}) {
+  const itemPhoto = getProductImageUrl(item);
+
+  return (
+    <div className="flex items-center justify-between gap-2.5 group/row py-0.5">
+      {/* Product Thumbnail */}
+      <div className="w-10 h-10 rounded overflow-hidden shrink-0 bg-slate-100 border border-slate-200">
+        <img
+          src={itemPhoto}
+          alt={item.name}
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
+              e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
+            }
+          }}
+          className="w-full h-full object-cover"
+        />
+      </div>
+
+      {/* Details */}
+      <div
+        className={`min-w-0 flex-1 ${onOpenEditItem ? 'cursor-pointer' : ''}`}
+        onClick={() => onOpenEditItem && onOpenEditItem(item)}
+        title="Click to edit notes / price"
+      >
+        <h4 className="text-xs font-semibold text-slate-900 truncate hover:text-orange-600 transition-colors">
+          {item.name}
+        </h4>
+        <div className="text-[11px] font-medium text-slate-500">
+          ₹{item.price}
+          {item.quantity > 1 && (
+            <span className="ml-1.5 font-semibold text-slate-700">
+              = ₹{(item.price * item.quantity).toFixed(0)}
+            </span>
+          )}
+        </div>
+        {item.notes && (
+          <span className="inline-block mt-0.5 max-w-full truncate rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-800 border border-amber-200">
+            Notes: {item.notes}
+          </span>
+        )}
+      </div>
+
+      {/* Quantity Stepper */}
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => onUpdateQuantity(pId, item.quantity - 1)}
+          disabled={isSubmittingOrder}
+          className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
+          title="Decrease"
+          aria-label={`Decrease quantity of ${item.name}`}
+        >
+          −
+        </button>
+        <span className="text-sm font-bold text-slate-900 min-w-[22px] text-center tabular-nums">
+          {item.quantity}
+        </span>
+        <button
+          type="button"
+          onClick={() => onUpdateQuantity(pId, item.quantity + 1)}
+          disabled={isSubmittingOrder}
+          className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
+          title="Increase"
+          aria-label={`Increase quantity of ${item.name}`}
+        >
+          +
+        </button>
+      </div>
+
+      {/* Remove button */}
+      <button
+        type="button"
+        onClick={() => onRemoveItem(pId)}
+        disabled={isSubmittingOrder}
+        className="w-11 h-11 lg:w-8 lg:h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center transition-colors cursor-pointer text-sm shrink-0"
+        title="Remove item"
+        aria-label={`Remove ${item.name}`}
+      >
+        ✕
+      </button>
+    </div>
+  );
+});
+
+function OrderSummary({
   cartItems = [],
   onUpdateQuantity,
   onRemoveItem,
@@ -69,40 +162,51 @@ export default function OrderSummary({
     }
   }, [waiterMode, effectiveServiceType, tables, tableNumber, setTableNumber]);
 
-  // Calculations
-  const subtotal = cartItems.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
-  );
-
-  let discountAmount = 0;
-  if (discountType === 'percent') {
-    discountAmount = (subtotal * (Number(discountValue) || 0)) / 100;
-  } else {
-    discountAmount = Number(discountValue) || 0;
-  }
-  discountAmount = Math.min(discountAmount, subtotal);
-
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-
-  // Dynamic GST calculation from store settings
+  // Memoized billing calculations (preserves exact rounding & inclusive/exclusive GST math)
   const gstEnabled = settings.gstEnabled !== false;
   const gstRate = Number(settings.gstRate ?? 5);
   const taxPricingType = settings.taxPricingType || 'exclusive';
 
-  let taxAmount = 0;
-  let grandTotal = taxableAmount;
-
-  if (gstEnabled && gstRate > 0) {
-    if (taxPricingType === 'inclusive') {
-      const baseAmount = taxableAmount / (1 + gstRate / 100);
-      taxAmount = Math.round((taxableAmount - baseAmount) * 100) / 100;
-      grandTotal = Math.round(taxableAmount);
-    } else {
-      taxAmount = Math.round(taxableAmount * (gstRate / 100) * 100) / 100;
-      grandTotal = Math.round(taxableAmount + taxAmount);
+  const { subtotal, discountAmount, taxableAmount, taxAmount, grandTotal, totalItemCount } = useMemo(() => {
+    let sub = 0;
+    let count = 0;
+    for (const item of cartItems) {
+      sub += item.price * item.quantity;
+      count += item.quantity || 1;
     }
-  }
+
+    let disc = 0;
+    if (discountType === 'percent') {
+      disc = (sub * (Number(discountValue) || 0)) / 100;
+    } else {
+      disc = Number(discountValue) || 0;
+    }
+    disc = Math.min(disc, sub);
+
+    const taxable = Math.max(0, sub - disc);
+    let tax = 0;
+    let grand = taxable;
+
+    if (gstEnabled && gstRate > 0) {
+      if (taxPricingType === 'inclusive') {
+        const baseAmount = taxable / (1 + gstRate / 100);
+        tax = Math.round((taxable - baseAmount) * 100) / 100;
+        grand = Math.round(taxable);
+      } else {
+        tax = Math.round(taxable * (gstRate / 100) * 100) / 100;
+        grand = Math.round(taxable + tax);
+      }
+    }
+
+    return {
+      subtotal: sub,
+      discountAmount: disc,
+      taxableAmount: taxable,
+      taxAmount: tax,
+      grandTotal: grand,
+      totalItemCount: count,
+    };
+  }, [cartItems, discountType, discountValue, gstEnabled, gstRate, taxPricingType]);
 
   // Cash change calculation
   const tenderedNum = Number(cashTendered) || 0;
@@ -183,7 +287,6 @@ export default function OrderSummary({
     }
   };
 
-  const totalItemCount = cartItems.reduce((acc, i) => acc + (i.quantity || 1), 0);
   const waiterTableStatusRaw = String(selectedTable?.rawStatus || selectedTable?.status || '').toLowerCase();
   const isWaiterTableBilled =
     waiterMode && (waiterTableStatusRaw === 'reserved' || waiterTableStatusRaw === 'ready_to_bill' || waiterTableStatusRaw === 'billed');
@@ -553,91 +656,16 @@ export default function OrderSummary({
         ) : (
           cartItems.map((item) => {
             const pId = item.id || item._id;
-            const itemPhoto = getProductImageUrl(item);
-
             return (
-              <div
+              <CartItemRow
                 key={pId}
-                className="flex items-center justify-between gap-2.5 group/row py-0.5"
-              >
-                {/* Product Thumbnail */}
-                <div className="w-10 h-10 rounded overflow-hidden shrink-0 bg-slate-100 border border-slate-200">
-                  <img
-                    src={itemPhoto}
-                    alt={item.name}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      if (e.currentTarget.src !== STANDARD_PLACEHOLDER_IMAGE) {
-                        e.currentTarget.src = STANDARD_PLACEHOLDER_IMAGE;
-                      }
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-
-                {/* Details */}
-                <div
-                  className={`min-w-0 flex-1 ${onOpenEditItem ? 'cursor-pointer' : ''}`}
-                  onClick={() => onOpenEditItem && onOpenEditItem(item)}
-                  title="Click to edit notes / price"
-                >
-                  <h4 className="text-xs font-semibold text-slate-900 truncate hover:text-orange-600 transition-colors">
-                    {item.name}
-                  </h4>
-                  <div className="text-[11px] font-medium text-slate-500">
-                    ₹{item.price}
-                    {item.quantity > 1 && (
-                      <span className="ml-1.5 font-semibold text-slate-700">
-                        = ₹{(item.price * item.quantity).toFixed(0)}
-                      </span>
-                    )}
-                  </div>
-                  {item.notes && (
-                    <span className="inline-block mt-0.5 max-w-full truncate rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-800 border border-amber-200">
-                      Notes: {item.notes}
-                    </span>
-                  )}
-                </div>
-
-                {/* Quantity Stepper */}
-                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateQuantity(pId, item.quantity - 1)}
-                    disabled={isSubmittingOrder}
-                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
-                    title="Decrease"
-                    aria-label={`Decrease quantity of ${item.name}`}
-                  >
-                    −
-                  </button>
-                  <span className="text-sm font-bold text-slate-900 min-w-[22px] text-center tabular-nums">
-                    {item.quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateQuantity(pId, item.quantity + 1)}
-                    disabled={isSubmittingOrder}
-                    className="w-11 h-11 lg:w-9 lg:h-9 rounded-md bg-orange-500 text-white flex items-center justify-center font-bold text-base hover:bg-orange-600 active:bg-orange-700 transition-colors cursor-pointer"
-                    title="Increase"
-                    aria-label={`Increase quantity of ${item.name}`}
-                  >
-                    +
-                  </button>
-                </div>
-
-                {/* Remove button */}
-                <button
-                  type="button"
-                  onClick={() => onRemoveItem(pId)}
-                  disabled={isSubmittingOrder}
-                  className="w-11 h-11 lg:w-8 lg:h-8 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 active:bg-red-100 flex items-center justify-center transition-colors cursor-pointer text-sm shrink-0"
-                  title="Remove item"
-                  aria-label={`Remove ${item.name}`}
-                >
-                  ✕
-                </button>
-              </div>
+                item={item}
+                pId={pId}
+                isSubmittingOrder={isSubmittingOrder}
+                onUpdateQuantity={onUpdateQuantity}
+                onRemoveItem={onRemoveItem}
+                onOpenEditItem={onOpenEditItem}
+              />
             );
           })
         )}
@@ -822,3 +850,5 @@ export default function OrderSummary({
     </aside>
   );
 }
+
+export default memo(OrderSummary);

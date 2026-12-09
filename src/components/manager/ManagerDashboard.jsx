@@ -6,8 +6,9 @@ import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../../services/realtime';
+import { createConnectionAwareSyncController } from '../../utils/realtimeSync';
 import { lazyWithRetry, LazyBoundary, TabLoadingFallback } from '../../utils/lazyWithRetry';
 
 const ManagerReports = lazyWithRetry(() => import('./ManagerReports'), 'mgr_reports');
@@ -338,35 +339,26 @@ export default function ManagerDashboard({
       ],
       scheduleSync
     );
-    const unsubReconnect = onRealtimeReconnect(handleOrderSync);
+    const syncController = createConnectionAwareSyncController({
+      syncFn: () => {
+        if (isOverviewActive()) return loadStats();
+      },
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     window.addEventListener('laban_order_created', handleOrderSync);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
-
-    // Fallback polling when socket is disconnected + 60s background safety sync (only on overview)
-    const disconnectPollInterval = setInterval(() => {
-      if (!isRealtimeConnected() && isOverviewActive()) {
-        loadStats();
-      }
-    }, 15000);
-    const pollInterval = setInterval(() => {
-      if (isOverviewActive()) {
-        loadStats();
-      }
-    }, 60000);
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
       unsubEvents();
-      unsubReconnect();
+      syncController.destroy();
       window.removeEventListener('laban_order_created', handleOrderSync);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      clearInterval(disconnectPollInterval);
-      clearInterval(pollInterval);
     };
   }, [loadStats]);
 

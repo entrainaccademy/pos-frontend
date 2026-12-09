@@ -55,6 +55,20 @@ export function upsertRealtimeOrder(prevOrders = [], rawOrder) {
     return list;
   }
 
+  // Structural-sharing guard for duplicate delivery of identical order state
+  if (
+    existing.updatedAt &&
+    incoming.updatedAt &&
+    existing.updatedAt === incoming.updatedAt &&
+    existing.orderStatus === incoming.orderStatus &&
+    existing.paymentStatus === incoming.paymentStatus &&
+    existing.total === incoming.total &&
+    (existing.items?.length || 0) === (incoming.items?.length || 0) &&
+    (existing.kotRecords?.length || 0) === (incoming.kotRecords?.length || 0)
+  ) {
+    return list;
+  }
+
   const merged = {
     ...existing,
     ...incoming,
@@ -240,4 +254,113 @@ export function applyMenuRealtimePatch(prevList = [], payload, expectedType) {
   const nextList = [...list];
   nextList[idx] = updated;
   return { nextList, needsRefetch: false };
+}
+
+/**
+ * Connection-aware polling & tab/network reconciliation controller.
+ * - Skips redundant 15s & 60s polls while Socket.IO is healthy (`realtime:ready` confirmed).
+ * - Polls every `disconnectedPollMs` (15s) when disconnected or unsynchronized.
+ * - Reconciles once on reconnect, browser `online`, or sleep/background resume (> `sleepThresholdMs`).
+ * - Deduplicates rapid focus/visibility events and prevents overlapping in-flight requests.
+ */
+export function createConnectionAwareSyncController({
+  syncFn,
+  isHealthyFn,
+  onReconnectSubscribe,
+  disconnectedPollMs = 15000,
+  healthyReconcileMs = 300000,
+  sleepThresholdMs = 30000,
+  minCooldownMs = 1500,
+} = {}) {
+  let inFlight = false;
+  let lastRunAt = Date.now();
+  let hiddenAt = 0;
+  let disposed = false;
+
+  const runSync = async ({ force = false } = {}) => {
+    if (disposed || typeof syncFn !== 'function') return false;
+    if (inFlight) return false;
+    const now = Date.now();
+    if (!force && now - lastRunAt < minCooldownMs) return false;
+
+    inFlight = true;
+    lastRunAt = now;
+    try {
+      await syncFn();
+      return true;
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  const handleVisibilityChange = () => {
+    if (typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      const sleptMs = hiddenAt > 0 ? Date.now() - hiddenAt : 0;
+      hiddenAt = 0;
+      const healthy = typeof isHealthyFn === 'function' ? isHealthyFn() : false;
+      if (!healthy || sleptMs >= sleepThresholdMs) {
+        runSync();
+      }
+    }
+  };
+
+  const handleFocus = () => {
+    if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') {
+      return;
+    }
+    const healthy = typeof isHealthyFn === 'function' ? isHealthyFn() : false;
+    if (!healthy) {
+      runSync();
+    }
+  };
+
+  const handleOnline = () => {
+    runSync({ force: true });
+  };
+
+  const unsubReconnect =
+    typeof onReconnectSubscribe === 'function'
+      ? onReconnectSubscribe(() => runSync({ force: true }))
+      : () => {};
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
+  const timer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') {
+      return;
+    }
+    const healthy = typeof isHealthyFn === 'function' ? isHealthyFn() : false;
+    if (!healthy) {
+      runSync({ force: true });
+    } else if (healthyReconcileMs > 0 && Date.now() - lastRunAt >= healthyReconcileMs) {
+      runSync({ force: true });
+    }
+  }, disconnectedPollMs);
+
+  return {
+    trigger: (opts) => runSync(opts),
+    destroy: () => {
+      disposed = true;
+      clearInterval(timer);
+      unsubReconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
+        window.removeEventListener('online', handleOnline);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    },
+  };
 }
