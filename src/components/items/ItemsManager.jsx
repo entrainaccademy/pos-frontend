@@ -177,7 +177,7 @@ export default function ItemsManager({
 
   useEffect(() => {
     loadRecipesFromDb();
-  }, [loadRecipesFromDb, products]);
+  }, [loadRecipesFromDb]);
 
   // =========================================================================
   // VIEW 1: ITEMS CATALOG STATE

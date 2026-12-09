@@ -186,6 +186,9 @@ export default function ManagerInventory({
   const [adjustReason, setAdjustReason] = useState('Fresh Inventory Inflow');
   const [isSubmittingAdjust, setIsSubmittingAdjust] = useState(false);
 
+  const initialProductsRef = useRef(initialProducts);
+  initialProductsRef.current = initialProducts;
+
   // ---------------------------------------------------------------------------
   // LOAD DATA FROM API
   // ---------------------------------------------------------------------------
@@ -210,15 +213,15 @@ export default function ManagerInventory({
       if (invData && Array.isArray(invData.products)) {
         setInventoryList(invData.products);
         setInventorySummary(invData.summary || null);
-      } else if (Array.isArray(initialProducts) && initialProducts.length > 0) {
-        setInventoryList(initialProducts);
+      } else if (Array.isArray(initialProductsRef.current) && initialProductsRef.current.length > 0) {
+        setInventoryList(initialProductsRef.current);
       }
     } catch (err) {
       console.warn('Failed to load inventory data:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [token, initialProducts]);
+  }, [token]);
 
   useEffect(() => {
     loadData();
@@ -231,34 +234,38 @@ export default function ManagerInventory({
     }
   }, [initialProducts]);
 
-  // Real-time synchronization when a cashier sale or stock change occurs
+  // Lightweight stock-only refresh for order completions (never reloads all 7 inventory tables)
   useEffect(() => {
-    const handleSync = () => {
-      loadData();
+    let lastSyncAt = 0;
+    const refreshStockSummary = async () => {
+      const now = Date.now();
+      if (now - lastSyncAt < 1500) return;
+      lastSyncAt = now;
+      try {
+        const [invData, txData] = await Promise.all([
+          fetchInventory(token).catch(() => null),
+          fetchInventoryTransactions({ limit: 300 }, token).catch(() => null),
+        ]);
+        if (invData && Array.isArray(invData.products)) {
+          setInventoryList(invData.products);
+          setInventorySummary(invData.summary || null);
+        }
+        if (Array.isArray(txData)) {
+          setInventoryTransactions(txData);
+        }
+      } catch {}
     };
     const handleStorage = (e) => {
       if (e.key === 'laban_last_order_timestamp') {
-        loadData();
-      }
-    };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        loadData();
+        refreshStockSummary();
       }
     };
 
-    window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', handleSync);
-    document.addEventListener('visibilitychange', handleVisibility);
-
     return () => {
-      window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', handleSync);
-      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [loadData]);
+  }, [token]);
 
   // ---------------------------------------------------------------------------
   // HANDLERS

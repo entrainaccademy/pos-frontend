@@ -4,7 +4,9 @@ import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
+  isRealtimeConnected,
 } from '../services/realtime';
+import { upsertRealtimeOrder } from '../utils/realtimeSync';
 import { formatKolkataDateTime } from '../utils/dateUtils';
 import AdminOrderDetailsModal from './AdminOrderDetailsModal';
 
@@ -43,32 +45,46 @@ export default function RefundsPage({
   }, [loadOrders]);
 
   useEffect(() => {
+    let lastTabSyncAt = 0;
     const handleSync = () => loadOrders();
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') loadOrders();
+    const handleSocketRefundEvent = (payload) => {
+      const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
+      const os = String(ord?.orderStatus || '').toUpperCase();
+      const ps = String(ord?.paymentStatus || '').toUpperCase();
+      const isRelevant =
+        ['REFUNDED', 'PARTIALLY_REFUNDED', 'CANCELLED'].includes(os) ||
+        ['REFUNDED', 'PARTIALLY_REFUNDED', 'CANCELLED'].includes(ps);
+      if (!isRelevant) return;
+      if (ord && (ord._id || ord.id || ord.orderId || ord.orderNumber)) {
+        setOrders((prev) => upsertRealtimeOrder(prev, ord));
+        return;
+      }
+      loadOrders();
     };
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (isRealtimeConnected()) return;
+      const now = Date.now();
+      if (now - lastTabSyncAt < 1500) return;
+      lastTabSyncAt = now;
+      loadOrders();
+    };
+
     const unsubEvents = subscribeRealtimeEvents(
-      [
-        SOCKET_EVENTS.ORDER_CREATED,
-        SOCKET_EVENTS.ORDER_UPDATED,
-        SOCKET_EVENTS.ORDER_CANCELLED,
-        SOCKET_EVENTS.ORDER_COMPLETED,
-      ],
-      handleSync
+      [SOCKET_EVENTS.ORDER_UPDATED, SOCKET_EVENTS.ORDER_CANCELLED],
+      handleSocketRefundEvent
     );
     const unsubReconnect = onRealtimeReconnect(handleSync);
 
     window.addEventListener('laban_order_updated', handleSync);
-    window.addEventListener('laban_order_created', handleSync);
-    window.addEventListener('focus', handleSync);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
     return () => {
       unsubEvents();
       unsubReconnect();
       window.removeEventListener('laban_order_updated', handleSync);
-      window.removeEventListener('laban_order_created', handleSync);
-      window.removeEventListener('focus', handleSync);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
   }, [loadOrders]);
 

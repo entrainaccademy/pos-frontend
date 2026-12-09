@@ -12,6 +12,7 @@ import {
   subscribeRealtimeEvents,
   onRealtimeReconnect,
 } from '../../services/realtime';
+import { applyTableRealtimeEvent, applyOrderEventToTablesList } from '../../utils/realtimeSync';
 
 const PRESET_SECTIONS = ['Main Area', 'Family Area', 'Outdoor / Patio', 'VIP Lounge'];
 
@@ -59,39 +60,56 @@ export default function ManagerTables({ token, onSwitchToPOS }) {
 
   useEffect(() => {
     let syncTimer = null;
-    const handleSync = () => {
+    const scheduleFullLoad = () => {
       if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = null;
         loadTables();
-      }, 100);
+      }, 120);
     };
 
-    const unsubEvents = subscribeRealtimeEvents(
+    const handleTableSocket = (payload) => {
+      setTables((prev) => {
+        const { nextTables, needsRefetch } = applyTableRealtimeEvent(prev, payload);
+        if (needsRefetch) scheduleFullLoad();
+        return nextTables;
+      });
+    };
+
+    const handleOrderSocket = (payload) => {
+      const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
+      if (!ord || payload?.action === 'merge') {
+        scheduleFullLoad();
+        return;
+      }
+      setTables((prev) => applyOrderEventToTablesList(prev, ord));
+    };
+
+    const unsubTables = subscribeRealtimeEvents(
       [
         SOCKET_EVENTS.TABLE_CREATED,
         SOCKET_EVENTS.TABLE_UPDATED,
         SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+      ],
+      handleTableSocket
+    );
+    const unsubOrders = subscribeRealtimeEvents(
+      [
         SOCKET_EVENTS.KOT_CREATED,
         SOCKET_EVENTS.ORDER_CREATED,
         SOCKET_EVENTS.ORDER_UPDATED,
         SOCKET_EVENTS.ORDER_COMPLETED,
         SOCKET_EVENTS.ORDER_CANCELLED,
       ],
-      handleSync
+      handleOrderSocket
     );
     const unsubReconnect = onRealtimeReconnect(() => loadTables());
 
-    window.addEventListener('laban_order_created', handleSync);
-    window.addEventListener('laban_order_updated', handleSync);
-    window.addEventListener('laban_tables_updated', handleSync);
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
-      unsubEvents();
+      unsubTables();
+      unsubOrders();
       unsubReconnect();
-      window.removeEventListener('laban_order_created', handleSync);
-      window.removeEventListener('laban_order_updated', handleSync);
-      window.removeEventListener('laban_tables_updated', handleSync);
     };
   }, [loadTables]);
 

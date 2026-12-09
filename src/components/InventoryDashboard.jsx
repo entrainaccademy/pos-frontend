@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { fetchInventoryProducts, adjustProductStock } from '../services/api';
 
-export default function InventoryDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
-  const [products, setProducts] = useState([]);
+export default function InventoryDashboard({ user, token, products: parentProducts = null, onLogout, onOpenProfile, onSwitchToPOS }) {
+  const [products, setProducts] = useState(() => (Array.isArray(parentProducts) ? parentProducts : []));
   const [summary, setSummary] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !(Array.isArray(parentProducts) && parentProducts.length > 0));
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
 
@@ -19,9 +19,10 @@ export default function InventoryDashboard({ user, token, onLogout, onOpenProfil
   const loadInventory = async () => {
     setIsLoading(true);
     try {
-      const data = await fetchInventoryProducts();
+      const data = await fetchInventoryProducts(token);
       if (data) {
-        setProducts(data.data || []);
+        const list = data.products || data.data || [];
+        setProducts(list);
         setSummary(data.summary || null);
       }
     } catch (err) {
@@ -32,8 +33,13 @@ export default function InventoryDashboard({ user, token, onLogout, onOpenProfil
   };
 
   useEffect(() => {
+    if (Array.isArray(parentProducts) && parentProducts.length > 0) {
+      setProducts(parentProducts);
+      setIsLoading(false);
+      return;
+    }
     loadInventory();
-  }, []);
+  }, [parentProducts, token]);
 
   const filteredProducts = products.filter((p) => {
     const matchCat = categoryFilter === 'All' || p.category === categoryFilter;

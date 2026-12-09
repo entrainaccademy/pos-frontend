@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Dashboard from '../dashboard/Dashboard';
 import AiInsightsComingSoon from '../dashboard/AiInsightsComingSoon';
 import ManagerReports from './ManagerReports';
@@ -221,11 +221,6 @@ export default function ManagerDashboard({
     setActiveTab(tab);
     if (childSubTab) setSubTab(childSubTab);
 
-    // Immediately reload dashboard stats when user selects dashboard/overview
-    if (tab === 'overview' || tab === 'dashboard') {
-      loadStats();
-    }
-
     if (typeof window === 'undefined') return;
     const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '');
     const isTargetItems = !!TAB_TO_ITEMS_ROUTE[tab] || (customPath && Object.values(TAB_TO_ITEMS_ROUTE).includes(customPath));
@@ -273,42 +268,54 @@ export default function ManagerDashboard({
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiSuccessMessage, setAiSuccessMessage] = useState(null);
 
-  // Refresh whenever user switches back to overview/dashboard tab
+  const didMountTabEffectRef = useRef(false);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  // Refresh whenever user switches BACK to overview/dashboard tab (skip redundant initial mount call)
   useEffect(() => {
+    if (!didMountTabEffectRef.current) {
+      didMountTabEffectRef.current = true;
+      return;
+    }
     if (activeTab === 'overview' || activeTab === 'dashboard') {
       loadStats();
     }
   }, [activeTab, loadStats]);
 
-  // Real-time synchronization when a sale happens in cashier mode:
-  // 1. Listen for local custom event 'laban_order_created'
-  // 2. Listen for cross-tab storage change 'laban_last_order_timestamp'
-  // 3. Listen for window focus & visibilitychange when user switches back to this tab
-  // 4. Polling interval every 6 seconds to ensure manager dashboard is always fresh
+  // Real-time synchronization when overview/dashboard is active:
   useEffect(() => {
     let syncTimer = null;
+    let lastTabSyncAt = 0;
+    const isOverviewActive = () =>
+      activeTabRef.current === 'overview' || activeTabRef.current === 'dashboard';
+
     const scheduleSync = () => {
+      if (!isOverviewActive()) return;
       if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = null;
-        loadStats();
-      }, 100);
+        if (isOverviewActive()) loadStats();
+      }, 250);
     };
 
     const handleOrderSync = () => {
-      loadStats();
+      if (isOverviewActive()) loadStats();
     };
 
     const handleStorage = (e) => {
-      if (e.key === 'laban_last_order_timestamp') {
+      if (e.key === 'laban_last_order_timestamp' && isOverviewActive()) {
         loadStats();
       }
     };
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        loadStats();
-      }
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (!isOverviewActive() || isRealtimeConnected()) return;
+      const now = Date.now();
+      if (now - lastTabSyncAt < 1500) return;
+      lastTabSyncAt = now;
+      loadStats();
     };
 
     const unsubEvents = subscribeRealtimeEvents(
@@ -328,17 +335,19 @@ export default function ManagerDashboard({
 
     window.addEventListener('laban_order_created', handleOrderSync);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', handleOrderSync);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
 
-    // Fallback polling when socket is disconnected + 60s background safety sync
+    // Fallback polling when socket is disconnected + 60s background safety sync (only on overview)
     const disconnectPollInterval = setInterval(() => {
-      if (!isRealtimeConnected()) {
+      if (!isRealtimeConnected() && isOverviewActive()) {
         loadStats();
       }
     }, 15000);
     const pollInterval = setInterval(() => {
-      loadStats();
+      if (isOverviewActive()) {
+        loadStats();
+      }
     }, 60000);
 
     return () => {
@@ -347,8 +356,8 @@ export default function ManagerDashboard({
       unsubReconnect();
       window.removeEventListener('laban_order_created', handleOrderSync);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', handleOrderSync);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
       clearInterval(disconnectPollInterval);
       clearInterval(pollInterval);
     };

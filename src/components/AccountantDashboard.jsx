@@ -1,17 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { fetchSavedOrders, fetchManagerExpenses, fetchManagerStats } from '../services/api';
 
-export default function AccountantDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
-  const [orders, setOrders] = useState([]);
+export default function AccountantDashboard({ user, token, orders: parentOrders = null, onLogout, onOpenProfile, onSwitchToPOS }) {
+  const [orders, setOrders] = useState(() => (Array.isArray(parentOrders) ? parentOrders : []));
   const [expenses, setExpenses] = useState([]);
   const [stats, setStats] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    if (Array.isArray(parentOrders) && parentOrders.length > 0) {
+      setOrders(parentOrders);
+    }
+  }, [parentOrders]);
+
+  useEffect(() => {
     async function loadFinances() {
+      const hasParentOrders = Array.isArray(parentOrders) && parentOrders.length > 0;
       try {
         const [ords, exps, st] = await Promise.all([
-          fetchSavedOrders(),
+          hasParentOrders ? Promise.resolve(parentOrders) : fetchSavedOrders(token).catch(() => []),
           fetchManagerExpenses(token).catch(() => []),
           fetchManagerStats(token).catch(() => null),
         ]);

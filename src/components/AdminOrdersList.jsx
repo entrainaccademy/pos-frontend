@@ -6,6 +6,7 @@ import {
   onRealtimeReconnect,
   isRealtimeConnected,
 } from '../services/realtime';
+import { upsertRealtimeOrder } from '../utils/realtimeSync';
 import {
   getKolkataTodayString,
   getKolkataYesterdayString,
@@ -69,28 +70,39 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
   const loadOrdersRef = useRef(loadOrders);
   loadOrdersRef.current = loadOrders;
 
+  const filtersRef = useRef({ selectedDate, selectedStatus, selectedServiceType, searchQuery });
+  filtersRef.current = { selectedDate, selectedStatus, selectedServiceType, searchQuery };
+
   useEffect(() => {
     loadOrders();
   }, [selectedDate, selectedStatus, selectedServiceType]);
 
-  // Real-time synchronization (Socket.IO primary + fallback polling when disconnected)
+  // Real-time synchronization (incremental Socket.IO updates + preserved fallback polling)
   useEffect(() => {
-    let syncTimer = null;
+    let lastTabSyncAt = 0;
     const triggerLoad = () => loadOrdersRef.current?.();
-    const scheduleSync = () => {
-      if (syncTimer) return;
-      syncTimer = setTimeout(() => {
-        syncTimer = null;
-        triggerLoad();
-      }, 100);
+
+    const handleSocketOrder = (payload) => {
+      const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
+      const { selectedDate: sd, searchQuery: sq } = filtersRef.current;
+      if (ord && (ord._id || ord.id || ord.orderId || ord.orderNumber) && !sd && !sq.trim()) {
+        setOrders((prev) => upsertRealtimeOrder(prev, ord));
+        return;
+      }
+      triggerLoad();
     };
 
     const handleSync = () => triggerLoad();
     const handleStorage = (e) => {
       if (e.key === 'laban_last_order_timestamp') triggerLoad();
     };
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') triggerLoad();
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (isRealtimeConnected()) return;
+      const now = Date.now();
+      if (now - lastTabSyncAt < 1500) return;
+      lastTabSyncAt = now;
+      triggerLoad();
     };
 
     const unsubEvents = subscribeRealtimeEvents(
@@ -103,14 +115,14 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
         SOCKET_EVENTS.KOT_UPDATED,
         SOCKET_EVENTS.KOT_CANCELLED,
       ],
-      scheduleSync
+      handleSocketOrder
     );
     const unsubReconnect = onRealtimeReconnect(handleSync);
 
     window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('focus', handleSync);
-    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
 
     const disconnectPollTimer = setInterval(() => {
       if (!isRealtimeConnected()) {
@@ -120,13 +132,12 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
     const pollTimer = setInterval(triggerLoad, 60000);
 
     return () => {
-      if (syncTimer) clearTimeout(syncTimer);
       unsubEvents();
       unsubReconnect();
       window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('focus', handleSync);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
       clearInterval(disconnectPollTimer);
       clearInterval(pollTimer);
     };

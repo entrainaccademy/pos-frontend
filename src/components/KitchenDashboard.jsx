@@ -6,6 +6,7 @@ import {
   onRealtimeReconnect,
   isRealtimeConnected,
 } from '../services/realtime';
+import { upsertRealtimeOrder } from '../utils/realtimeSync';
 
 export default function KitchenDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
@@ -29,7 +30,20 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
   useEffect(() => {
     loadKitchenOrders();
 
-    const syncFromSocket = () => {
+    const syncFromSocket = (payload) => {
+      const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
+      if (ord && (ord._id || ord.id || ord.orderId || ord.orderNumber) && Array.isArray(ord.items)) {
+        const oid = String(ord._id || ord.id || ord.orderId || ord.orderNumber);
+        setTicketStatuses((prev) => {
+          if (!prev[oid]) return prev;
+          const next = { ...prev };
+          delete next[oid];
+          return next;
+        });
+        setOrders((prev) => upsertRealtimeOrder(prev, ord));
+        setIsLoading(false);
+        return;
+      }
       setTicketStatuses({});
       loadKitchenOrders();
     };
@@ -46,7 +60,10 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
       ],
       syncFromSocket
     );
-    const unsubReconnect = onRealtimeReconnect(syncFromSocket);
+    const unsubReconnect = onRealtimeReconnect(() => {
+      setTicketStatuses({});
+      loadKitchenOrders();
+    });
 
     // Fallback polling: run rarely when Socket.IO is healthy, more often only if disconnected
     const interval = setInterval(() => {
@@ -71,7 +88,11 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
     }));
     try {
       await updateOrderStatus(orderId, newStatus, token);
-      loadKitchenOrders();
+      setOrders((prev) =>
+        prev.map((o) =>
+          (o._id || o.id || o.orderNumber) === orderId ? { ...o, orderStatus: newStatus } : o
+        )
+      );
     } catch (err) {
       console.warn('Kitchen status sync warning:', err.message);
     }

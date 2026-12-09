@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import POSNavRail from './components/POSNavRail';
 import OrdersPage from './components/OrdersPage';
 import RefundsPage from './components/RefundsPage';
@@ -44,7 +44,14 @@ import {
   disconnectRealtime,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
+  isRealtimeConnected,
 } from './services/realtime';
+import {
+  upsertRealtimeOrder,
+  applyOrderEventToTablesList,
+  applyTableRealtimeEvent,
+  applyMenuRealtimePatch,
+} from './utils/realtimeSync';
 import './App.css';
 
 // URL path parsing & routing helpers (/login, /superadmin, /admin, /manager, /waiter, /kitchen, /accountant, /inventory, /orders, /pos, /cashier)
@@ -504,8 +511,10 @@ export default function App() {
   }, [activePortalToken]);
 
   useEffect(() => {
-    loadStoreSettings(activePortalToken);
-  }, [loadStoreSettings, activePortalToken]);
+    if (verifiedUser && activePortalToken) {
+      loadStoreSettings(activePortalToken);
+    }
+  }, [loadStoreSettings, verifiedUser, activePortalToken]);
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
 
@@ -935,69 +944,177 @@ export default function App() {
     }
   }, [activePortalToken]);
 
-  // Initial & Shop-Switch Data Fetch (Hydrate directly from MongoDB for active shop)
+  const posHydratedTokenRef = useRef(null);
+
+  // Role-scoped & Staged Initial Fetch (prevents pre-login waste & middleware DB contention)
   useEffect(() => {
+    if (!verifiedUser || !activePortalToken) {
+      posHydratedTokenRef.current = null;
+      verifyHealth();
+      return;
+    }
+
+    const role = String(verifiedUser.role || '').toLowerCase();
+    const isPosInteractiveView = ['pos', 'waiter', 'table-select'].includes(viewMode);
+    let cancelled = false;
+
     const initialize = async () => {
       await verifyHealth();
-      await loadBackendProducts(activePortalToken);
-      await loadBackendRecipes(activePortalToken);
-      await loadSavedOrders(activePortalToken);
-      await loadActiveTables(activePortalToken);
-      };
-    initialize();
-  }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables, activePortalToken]);
+      if (cancelled) return;
 
-  useEffect(() => {
-    let orderSyncTimer = null;
-    let tableSyncTimer = null;
-    let menuSyncTimer = null;
-
-    const handleOrderUpdated = () => {
-      loadBackendProducts();
-      loadBackendRecipes();
-      loadSavedOrders();
-      loadActiveTables();
-    };
-    const handleRecipesUpdated = () => {
-      loadBackendProducts();
-      loadBackendRecipes();
-    };
-    const handleTablesUpdated = () => {
-      loadActiveTables();
-    };
-    const handleFocusRefresh = () => {
-      loadActiveTables();
-      loadBackendProducts();
-      loadBackendRecipes();
-    };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        loadActiveTables();
-        loadBackendProducts();
-        loadBackendRecipes();
+      if (role === 'superadmin') {
+        return;
       }
+
+      if (role === 'kitchen') {
+        return;
+      }
+
+      if (role === 'inventory') {
+        await loadBackendProducts(activePortalToken);
+        return;
+      }
+
+      if (role === 'accountant') {
+        await loadSavedOrders(activePortalToken);
+        return;
+      }
+
+      if (role === 'waiter' || role === 'cashier' || isPosInteractiveView) {
+        if (posHydratedTokenRef.current === activePortalToken) return;
+        posHydratedTokenRef.current = activePortalToken;
+        // Stage in two small batches to avoid simultaneous DB middleware contention
+        await Promise.all([
+          loadBackendProducts(activePortalToken),
+          loadActiveTables(activePortalToken),
+        ]);
+        if (cancelled) return;
+        await Promise.all([
+          loadBackendRecipes(activePortalToken),
+          loadSavedOrders(activePortalToken),
+        ]);
+        return;
+      }
+
+      // admin / shopadmin / manager on portal views: load catalog products only; defer POS tables/recipes/orders until POS view
+      await loadBackendProducts(activePortalToken);
     };
 
-    const scheduleOrderSync = () => {
-      if (orderSyncTimer) return;
-      orderSyncTimer = setTimeout(() => {
-        orderSyncTimer = null;
-        handleOrderUpdated();
-      }, 100);
+    initialize();
+    return () => {
+      cancelled = true;
     };
+  }, [
+    verifiedUser,
+    activePortalToken,
+    viewMode,
+    verifyHealth,
+    loadBackendProducts,
+    loadBackendRecipes,
+    loadSavedOrders,
+    loadActiveTables,
+  ]);
+
+  // Incremental Socket.IO state synchronization (0-HTTP-call patching on order/KOT/table/availability events)
+  useEffect(() => {
+    if (!verifiedUser || !activePortalToken) return;
+
+    let tableSyncTimer = null;
+    let productSyncTimer = null;
+    let recipeSyncTimer = null;
+    let orderSyncTimer = null;
+    let lastVisibilitySyncAt = 0;
+
     const scheduleTableSync = () => {
       if (tableSyncTimer) return;
       tableSyncTimer = setTimeout(() => {
         tableSyncTimer = null;
         loadActiveTables();
-      }, 100);
+      }, 120);
     };
-    const scheduleMenuSync = () => {
-      if (menuSyncTimer) return;
-      menuSyncTimer = setTimeout(() => {
-        menuSyncTimer = null;
-        handleRecipesUpdated();
-      }, 100);
+
+    const scheduleOrderTableFallbackSync = () => {
+      if (orderSyncTimer) return;
+      orderSyncTimer = setTimeout(() => {
+        orderSyncTimer = null;
+        loadSavedOrders();
+        loadActiveTables();
+      }, 120);
+    };
+
+    const scheduleProductSync = () => {
+      if (productSyncTimer) return;
+      productSyncTimer = setTimeout(() => {
+        productSyncTimer = null;
+        loadBackendProducts();
+      }, 120);
+    };
+
+    const scheduleRecipeSync = () => {
+      if (recipeSyncTimer) return;
+      recipeSyncTimer = setTimeout(() => {
+        recipeSyncTimer = null;
+        fetchRecipes({ status: 'Active' }, activePortalToken)
+          .then((list) => setRecipes(Array.isArray(list) ? list : []))
+          .catch(() => {});
+      }, 120);
+    };
+
+    const handleOrderKotEvent = (payload) => {
+      if (!payload || payload.action === 'merge') {
+        scheduleOrderTableFallbackSync();
+        return;
+      }
+      const ord = payload.order || (payload.orderId || payload._id ? payload : null);
+      if (!ord || (!ord._id && !ord.id && !ord.orderId && !ord.orderNumber)) {
+        scheduleOrderTableFallbackSync();
+        return;
+      }
+      setOrderHistory((prev) => upsertRealtimeOrder(prev, ord));
+      setActiveTables((prev) => applyOrderEventToTablesList(prev, ord));
+    };
+
+    const handleTableEvent = (payload) => {
+      setActiveTables((prev) => {
+        const { nextTables, needsRefetch } = applyTableRealtimeEvent(prev, payload);
+        if (needsRefetch) scheduleTableSync();
+        return nextTables;
+      });
+    };
+
+    const handleMenuEvent = (payload) => {
+      if (payload?.type === 'recipe') {
+        setRecipes((prev) => {
+          const { nextList, needsRefetch } = applyMenuRealtimePatch(prev, payload, 'recipe');
+          if (needsRefetch) scheduleRecipeSync();
+          return nextList;
+        });
+        return;
+      }
+      setProducts((prev) => {
+        const { nextList, needsRefetch } = applyMenuRealtimePatch(prev, payload, 'product');
+        if (needsRefetch) scheduleProductSync();
+        return nextList;
+      });
+    };
+
+    const handleReconnectSync = () => {
+      const role = String(verifiedUser.role || '').toLowerCase();
+      if (['superadmin', 'kitchen'].includes(role)) return;
+      if (['waiter', 'cashier'].includes(role) || ['pos', 'waiter', 'table-select'].includes(viewMode)) {
+        loadSavedOrders();
+        loadActiveTables();
+      }
+    };
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      // Skip redundant HTTP refetches while Socket.IO is actively connected
+      if (isRealtimeConnected()) return;
+      const now = Date.now();
+      if (now - lastVisibilitySyncAt < 1500) return;
+      lastVisibilitySyncAt = now;
+      handleReconnectSync();
     };
 
     const unsubOrderKot = subscribeRealtimeEvents(
@@ -1010,7 +1127,7 @@ export default function App() {
         SOCKET_EVENTS.KOT_UPDATED,
         SOCKET_EVENTS.KOT_CANCELLED,
       ],
-      scheduleOrderSync
+      handleOrderKotEvent
     );
     const unsubTables = subscribeRealtimeEvents(
       [
@@ -1018,7 +1135,7 @@ export default function App() {
         SOCKET_EVENTS.TABLE_UPDATED,
         SOCKET_EVENTS.TABLE_STATUS_CHANGED,
       ],
-      scheduleTableSync
+      handleTableEvent
     );
     const unsubMenu = subscribeRealtimeEvents(
       [
@@ -1026,32 +1143,27 @@ export default function App() {
         SOCKET_EVENTS.MENU_ITEM_UPDATED,
         SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED,
       ],
-      scheduleMenuSync
+      handleMenuEvent
     );
-    const unsubReconnect = onRealtimeReconnect(handleOrderUpdated);
+    const unsubReconnect = onRealtimeReconnect(handleReconnectSync);
 
-    window.addEventListener('laban_order_updated', handleOrderUpdated);
-    window.addEventListener('laban_recipes_updated', handleRecipesUpdated);
-    window.addEventListener('laban_order_created', handleTablesUpdated);
-    window.addEventListener('laban_tables_updated', handleTablesUpdated);
-    window.addEventListener('focus', handleFocusRefresh);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('laban_recipes_updated', scheduleRecipeSync);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
     return () => {
-      if (orderSyncTimer) clearTimeout(orderSyncTimer);
       if (tableSyncTimer) clearTimeout(tableSyncTimer);
-      if (menuSyncTimer) clearTimeout(menuSyncTimer);
+      if (productSyncTimer) clearTimeout(productSyncTimer);
+      if (recipeSyncTimer) clearTimeout(recipeSyncTimer);
+      if (orderSyncTimer) clearTimeout(orderSyncTimer);
       unsubOrderKot();
       unsubTables();
       unsubMenu();
       unsubReconnect();
-      window.removeEventListener('laban_order_updated', handleOrderUpdated);
-      window.removeEventListener('laban_recipes_updated', handleRecipesUpdated);
-      window.removeEventListener('laban_order_created', handleTablesUpdated);
-      window.removeEventListener('laban_tables_updated', handleTablesUpdated);
-      window.removeEventListener('focus', handleFocusRefresh);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('laban_recipes_updated', scheduleRecipeSync);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
-  }, [loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables]);
+  }, [verifiedUser, activePortalToken, viewMode, loadBackendProducts, loadSavedOrders, loadActiveTables]);
 
   // Portal Auth Handlers (Super Admin, Shop Admin, Manager, Cashier, Waiter, Kitchen, Accountant, Inventory)
   const handleAdminLoginSuccess = (token, user, role) => {
@@ -1618,15 +1730,11 @@ export default function App() {
         );
       }
 
-      // Re-fetch backend products, recipes & tables in background to stay 100% in sync with database
-      loadBackendProducts();
-      loadBackendRecipes();
-      loadActiveTables();
+      // Patch activeTables immediately from savedOrder (no redundant products/recipes/tables HTTP refetch)
+      setActiveTables((prev) => applyOrderEventToTablesList(prev, savedOrder));
 
-      // Broadcast order created event across browser tabs and components for real-time synchronization
       try {
         localStorage.setItem('laban_last_order_timestamp', String(Date.now()));
-        window.dispatchEvent(new CustomEvent('laban_order_created', { detail: savedOrder }));
       } catch {}
 
       // Separate printing workflows:
@@ -1682,16 +1790,11 @@ export default function App() {
         token
       );
 
-      setOrderHistory((prev) => [
-        updatedOrder,
-        ...prev.filter((o) => (o._id || o.orderNumber) !== (updatedOrder._id || updatedOrder.orderNumber)),
-      ]);
-      loadBackendProducts();
-      loadBackendRecipes();
-      loadActiveTables();
+      setOrderHistory((prev) => upsertRealtimeOrder(prev, updatedOrder));
+      setActiveTables((prev) => applyOrderEventToTablesList(prev, updatedOrder));
 
       try {
-        window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: updatedOrder }));
+        localStorage.setItem('laban_last_order_timestamp', String(Date.now()));
       } catch {}
 
       setKotOverrideData(newKot);
@@ -1905,7 +2008,7 @@ export default function App() {
             onRefundCompleted={() => {
               loadBackendProducts();
               loadBackendRecipes();
-              loadBackendOrders();
+              loadSavedOrders();
             }}
           />
         </div>
@@ -1964,6 +2067,7 @@ export default function App() {
         <div className="flex-1 flex flex-col min-w-0 lg:min-h-0">
           <TableSelectionPage
             token={activePortalToken}
+            tables={activeTables}
             settings={settings}
             pendingDraft={pendingTableDraft}
             isSubmittingOrder={isSubmittingOrder}
@@ -1995,14 +2099,8 @@ export default function App() {
               setAutoPrintTrigger(false);
             }}
             onTableBillGenerated={(billedOrder) => {
-              setOrderHistory((prev) => [
-                billedOrder,
-                ...prev.filter((o) => (o._id || o.orderNumber) !== (billedOrder._id || billedOrder.orderNumber)),
-              ]);
-              loadActiveTables();
-              try {
-                window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: billedOrder }));
-              } catch {}
+              setOrderHistory((prev) => upsertRealtimeOrder(prev, billedOrder));
+              setActiveTables((prev) => applyOrderEventToTablesList(prev, billedOrder));
               setKotOverrideData(null);
               setKotInitialMode('receipt');
               setAllowBillInModal(true);
@@ -2012,14 +2110,8 @@ export default function App() {
               setAutoPrintTrigger(true);
             }}
             onTableOrderSettled={(settledOrder) => {
-              setOrderHistory((prev) => [
-                settledOrder,
-                ...prev.filter((o) => (o._id || o.orderNumber) !== (settledOrder._id || settledOrder.orderNumber)),
-              ]);
-              loadActiveTables();
-              try {
-                window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: settledOrder }));
-              } catch {}
+              setOrderHistory((prev) => upsertRealtimeOrder(prev, settledOrder));
+              setActiveTables((prev) => applyOrderEventToTablesList(prev, settledOrder));
               setKotOverrideData(null);
               setKotInitialMode('receipt');
               setAllowBillInModal(true);
@@ -2267,14 +2359,15 @@ export default function App() {
           token={waiterToken || managerToken || adminToken}
           products={posCatalogItems}
           tables={activeTables}
+          orders={orderHistory}
           settings={settings}
           onLogout={handleLogout}
           onOpenProfile={() => navigateTo('profile')}
-          onOrderCompleted={() => {
-            loadBackendProducts();
-            loadBackendRecipes();
-            loadActiveTables();
-            loadSavedOrders();
+          onOrderCompleted={(savedOrder) => {
+            if (savedOrder) {
+              setOrderHistory((prev) => upsertRealtimeOrder(prev, savedOrder));
+              setActiveTables((prev) => applyOrderEventToTablesList(prev, savedOrder));
+            }
           }}
           onSendKOT={(order, kotOverride = null, isReprint = false) => {
             setKotOverrideData(kotOverride);

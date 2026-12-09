@@ -14,6 +14,7 @@ import {
   onRealtimeReconnect,
   isRealtimeConnected,
 } from '../services/realtime';
+import { applyOrderEventToTablesList, applyTableRealtimeEvent } from '../utils/realtimeSync';
 
 const TABLE_STATUS_COLORS = {
   Available: {
@@ -54,6 +55,7 @@ function TableIllustration({ isOccupied }) {
 
 export default function TableSelectionPage({
   token,
+  tables: parentTables = null,
   settings = {},
   pendingDraft = null,
   onConfirmTableOrder,
@@ -65,8 +67,8 @@ export default function TableSelectionPage({
   isSubmittingOrder = false,
   orderError = null,
 }) {
-  const [tables, setTables] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [tables, setTables] = useState(() => (Array.isArray(parentTables) ? parentTables : []));
+  const [isLoading, setIsLoading] = useState(() => !(Array.isArray(parentTables) && parentTables.length > 0));
   const [loadError, setLoadError] = useState('');
   const [actionBanner, setActionBanner] = useState('');
 
@@ -132,24 +134,69 @@ export default function TableSelectionPage({
   }, [token]);
 
   useEffect(() => {
+    if (Array.isArray(parentTables) && parentTables.length > 0) {
+      setTables(parentTables);
+      setIsLoading(false);
+      setInspectingTable((prev) => {
+        if (!prev) return null;
+        const fresh = parentTables.find((t) => String(t._id || t.id) === String(prev._id || prev.id));
+        return fresh && fresh.status === 'Occupied' && fresh.activeOrder ? fresh : null;
+      });
+    }
+  }, [parentTables]);
+
+  useEffect(() => {
+    if (Array.isArray(parentTables) && parentTables.length > 0) {
+      return;
+    }
     loadActiveTables();
   }, [loadActiveTables]);
 
   useEffect(() => {
     let syncTimer = null;
-    const sync = () => {
+    const scheduleSync = () => {
       if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = null;
         loadActiveTables();
-      }, 100);
+      }, 120);
     };
 
-    const unsubEvents = subscribeRealtimeEvents(
+    const handleTableSocket = (payload) => {
+      setTables((prev) => {
+        const { nextTables, needsRefetch } = applyTableRealtimeEvent(prev, payload);
+        if (needsRefetch) scheduleSync();
+        return nextTables;
+      });
+    };
+
+    const handleOrderSocket = (payload) => {
+      const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
+      if (!ord || payload?.action === 'merge') {
+        scheduleSync();
+        return;
+      }
+      setTables((prev) => {
+        const next = applyOrderEventToTablesList(prev, ord);
+        setInspectingTable((curr) => {
+          if (!curr) return null;
+          const fresh = next.find((t) => String(t._id || t.id) === String(curr._id || curr.id));
+          return fresh && fresh.status === 'Occupied' && fresh.activeOrder ? fresh : null;
+        });
+        return next;
+      });
+    };
+
+    const unsubTables = subscribeRealtimeEvents(
       [
         SOCKET_EVENTS.TABLE_CREATED,
         SOCKET_EVENTS.TABLE_UPDATED,
         SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+      ],
+      handleTableSocket
+    );
+    const unsubOrders = subscribeRealtimeEvents(
+      [
         SOCKET_EVENTS.KOT_CREATED,
         SOCKET_EVENTS.KOT_UPDATED,
         SOCKET_EVENTS.KOT_CANCELLED,
@@ -158,7 +205,7 @@ export default function TableSelectionPage({
         SOCKET_EVENTS.ORDER_CANCELLED,
         SOCKET_EVENTS.ORDER_COMPLETED,
       ],
-      sync
+      handleOrderSocket
     );
     const unsubReconnect = onRealtimeReconnect(() => loadActiveTables());
 
@@ -169,17 +216,12 @@ export default function TableSelectionPage({
       }
     }, 15000);
 
-    window.addEventListener('laban_order_created', sync);
-    window.addEventListener('laban_order_updated', sync);
-    window.addEventListener('laban_tables_updated', sync);
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
-      unsubEvents();
+      unsubTables();
+      unsubOrders();
       unsubReconnect();
       clearInterval(disconnectPoll);
-      window.removeEventListener('laban_order_created', sync);
-      window.removeEventListener('laban_order_updated', sync);
-      window.removeEventListener('laban_tables_updated', sync);
     };
   }, [loadActiveTables]);
 

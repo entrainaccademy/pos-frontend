@@ -17,6 +17,12 @@ import {
   onRealtimeReconnect,
   isRealtimeConnected,
 } from '../services/realtime';
+import {
+  upsertRealtimeOrder,
+  applyOrderEventToTablesList,
+  applyTableRealtimeEvent,
+  applyMenuRealtimePatch,
+} from '../utils/realtimeSync';
 
 function buildCatalogFromSources(rawProducts = [], rawRecipes = [], rawMasterCategories = []) {
   const categoryNameSet = new Set(
@@ -167,6 +173,7 @@ export default function WaiterDashboard({
   token,
   products: parentCatalogProducts = [],
   tables: parentTables = [],
+  orders: parentOrders = null,
   settings = {},
   onLogout,
   onOpenProfile,
@@ -174,16 +181,24 @@ export default function WaiterDashboard({
   onOrderCompleted,
   onSwitchToPOS,
 }) {
-  const [tables, setTables] = useState([]);
+  const hasParentHydration =
+    Array.isArray(parentCatalogProducts) &&
+    parentCatalogProducts.length > 0 &&
+    Array.isArray(parentTables) &&
+    parentTables.length > 0;
+
+  const [tables, setTables] = useState(() => (Array.isArray(parentTables) ? parentTables : []));
   const [rawProducts, setRawProducts] = useState([]);
   const [rawRecipes, setRawRecipes] = useState([]);
   const [masterCategories, setMasterCategories] = useState([]);
-  const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState(() => !hasParentHydration);
   const [catalogError, setCatalogError] = useState(null);
 
   const [selectedTableId, setSelectedTableId] = useState(null);
   const [tableStatusFilter, setTableStatusFilter] = useState('All');
-  const [recentOrders, setRecentOrders] = useState([]);
+  const [recentOrders, setRecentOrders] = useState(() =>
+    Array.isArray(parentOrders) ? parentOrders.filter((o) => o.serviceType === 'Dine in') : []
+  );
 
   // Cart items strictly keyed by selected tableId (table must be chosen before adding items)
   const [tableCarts, setTableCarts] = useState({});
@@ -210,6 +225,11 @@ export default function WaiterDashboard({
         : `wtr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   };
 
+  const parentTablesRef = useRef(parentTables);
+  parentTablesRef.current = parentTables;
+  const parentCatalogRef = useRef(parentCatalogProducts);
+  parentCatalogRef.current = parentCatalogProducts;
+
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
       setIsLoadingCatalog(true);
@@ -234,8 +254,8 @@ export default function WaiterDashboard({
       }
       if (Array.isArray(liveTablesRes)) {
         setTables(liveTablesRes);
-      } else if (Array.isArray(parentTables) && parentTables.length > 0) {
-        setTables(parentTables);
+      } else if (Array.isArray(parentTablesRef.current) && parentTablesRef.current.length > 0) {
+        setTables(parentTablesRef.current);
       }
     } catch (err) {
       if (!silent) {
@@ -246,33 +266,118 @@ export default function WaiterDashboard({
         setIsLoadingCatalog(false);
       }
     }
-  }, [token, parentTables]);
+  }, [token]);
+
+  // Keep synced with App.jsx state without re-fetching all 5 APIs
+  useEffect(() => {
+    if (Array.isArray(parentTables) && parentTables.length > 0) {
+      setTables(parentTables);
+      setIsLoadingCatalog(false);
+    }
+  }, [parentTables]);
 
   useEffect(() => {
+    if (Array.isArray(parentOrders)) {
+      setRecentOrders(parentOrders.filter((o) => o.serviceType === 'Dine in'));
+    }
+  }, [parentOrders]);
+
+  useEffect(() => {
+    // Skip redundant mount API storm if App.jsx already hydrated catalog & tables
+    if (
+      Array.isArray(parentCatalogRef.current) &&
+      parentCatalogRef.current.length > 0 &&
+      Array.isArray(parentTablesRef.current) &&
+      parentTablesRef.current.length > 0
+    ) {
+      setIsLoadingCatalog(false);
+      return;
+    }
     loadData();
   }, [loadData]);
 
-  // Real-time Socket.IO sync listeners + fallback polling when disconnected
+  // Real-time Socket.IO incremental sync + preserved fallback polling when disconnected
   useEffect(() => {
     let syncTimer = null;
-    const syncSilent = () => {
+    let lastTabSyncAt = 0;
+
+    const scheduleFullSync = () => {
       if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = null;
         loadData({ silent: true });
-      }, 100);
+      }, 150);
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        loadData({ silent: true });
+
+    const handleOrderKotEvent = (payload) => {
+      if (!payload || payload.action === 'merge') {
+        scheduleFullSync();
+        return;
+      }
+      const ord = payload.order || (payload.orderId || payload._id ? payload : null);
+      if (!ord || (!ord._id && !ord.id && !ord.orderId && !ord.orderNumber)) {
+        scheduleFullSync();
+        return;
+      }
+      if (ord.serviceType === 'Dine in') {
+        setRecentOrders((prev) => upsertRealtimeOrder(prev, ord));
+        setTables((prev) => applyOrderEventToTablesList(prev, ord));
       }
     };
 
-    const unsubEvents = subscribeRealtimeEvents(
+    const handleTableEvent = (payload) => {
+      setTables((prev) => {
+        const { nextTables, needsRefetch } = applyTableRealtimeEvent(prev, payload);
+        if (needsRefetch) {
+          fetchTables({ activeOnly: true }, token)
+            .then((live) => {
+              if (Array.isArray(live)) setTables(live);
+            })
+            .catch(() => {});
+        }
+        return nextTables;
+      });
+    };
+
+    const handleMenuEvent = (payload) => {
+      if (payload?.type === 'recipe') {
+        setRawRecipes((prev) => {
+          const { nextList, needsRefetch } = applyMenuRealtimePatch(prev, payload, 'recipe');
+          if (needsRefetch && prev.length > 0) {
+            fetchRecipes({ status: 'Active' }, token)
+              .then((live) => {
+                if (Array.isArray(live)) setRawRecipes(live);
+              })
+              .catch(() => {});
+          }
+          return nextList;
+        });
+        return;
+      }
+      setRawProducts((prev) => {
+        const { nextList, needsRefetch } = applyMenuRealtimePatch(prev, payload, 'product');
+        if (needsRefetch && prev.length > 0) {
+          fetchProducts(token)
+            .then((live) => {
+              if (Array.isArray(live)) setRawProducts(live);
+            })
+            .catch(() => {});
+        }
+        return nextList;
+      });
+    };
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (isRealtimeConnected()) return;
+      const now = Date.now();
+      if (now - lastTabSyncAt < 1500) return;
+      lastTabSyncAt = now;
+      loadData({ silent: true });
+    };
+
+    const unsubOrders = subscribeRealtimeEvents(
       [
-        SOCKET_EVENTS.TABLE_CREATED,
-        SOCKET_EVENTS.TABLE_UPDATED,
-        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
         SOCKET_EVENTS.ORDER_CREATED,
         SOCKET_EVENTS.ORDER_UPDATED,
         SOCKET_EVENTS.ORDER_CANCELLED,
@@ -280,20 +385,29 @@ export default function WaiterDashboard({
         SOCKET_EVENTS.KOT_CREATED,
         SOCKET_EVENTS.KOT_UPDATED,
         SOCKET_EVENTS.KOT_CANCELLED,
+      ],
+      handleOrderKotEvent
+    );
+    const unsubTables = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.TABLE_CREATED,
+        SOCKET_EVENTS.TABLE_UPDATED,
+        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+      ],
+      handleTableEvent
+    );
+    const unsubMenu = subscribeRealtimeEvents(
+      [
         SOCKET_EVENTS.MENU_ITEM_CREATED,
         SOCKET_EVENTS.MENU_ITEM_UPDATED,
         SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED,
       ],
-      syncSilent
+      handleMenuEvent
     );
     const unsubReconnect = onRealtimeReconnect(() => loadData({ silent: true }));
 
-    window.addEventListener('laban_tables_updated', syncSilent);
-    window.addEventListener('laban_order_created', syncSilent);
-    window.addEventListener('laban_order_updated', syncSilent);
-    window.addEventListener('laban_recipes_updated', syncSilent);
-    window.addEventListener('focus', syncSilent);
-    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
 
     const disconnectPollTimer = setInterval(() => {
       if (document.visibilityState === 'visible' && !isRealtimeConnected()) {
@@ -308,18 +422,16 @@ export default function WaiterDashboard({
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
-      unsubEvents();
+      unsubOrders();
+      unsubTables();
+      unsubMenu();
       unsubReconnect();
-      window.removeEventListener('laban_tables_updated', syncSilent);
-      window.removeEventListener('laban_order_created', syncSilent);
-      window.removeEventListener('laban_order_updated', syncSilent);
-      window.removeEventListener('laban_recipes_updated', syncSilent);
-      window.removeEventListener('focus', syncSilent);
-      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
       clearInterval(disconnectPollTimer);
       clearInterval(safetyPollTimer);
     };
-  }, [loadData]);
+  }, [loadData, token]);
 
   // Catalog matching Cashier POS identically (active products + active recipes with uploaded food photos)
   const catalogItems = useMemo(() => {
@@ -592,12 +704,10 @@ export default function WaiterDashboard({
       setTableCarts((prev) => ({ ...prev, [activeCartKey]: [] }));
       setIsMobileOrderOpen(false);
 
-      try {
-        window.dispatchEvent(new CustomEvent('laban_order_created', { detail: savedOrder }));
-        window.dispatchEvent(new CustomEvent('laban_tables_updated'));
-      } catch {}
+      // Patch local state immediately from savedOrder without triggering a 5-endpoint HTTP storm
+      setRecentOrders((prev) => upsertRealtimeOrder(prev, savedOrder));
+      setTables((prev) => applyOrderEventToTablesList(prev, savedOrder));
 
-      await loadData({ silent: true });
       if (onOrderCompleted) onOrderCompleted(savedOrder);
       if (onSendKOT) onSendKOT(savedOrder, null, false);
 
@@ -638,12 +748,10 @@ export default function WaiterDashboard({
       setTableCarts((prev) => ({ ...prev, [activeCartKey]: [] }));
       setIsMobileOrderOpen(false);
 
-      try {
-        window.dispatchEvent(new CustomEvent('laban_order_updated', { detail: updatedOrder }));
-        window.dispatchEvent(new CustomEvent('laban_tables_updated'));
-      } catch {}
+      // Patch local state immediately from updatedOrder without triggering a 5-endpoint HTTP storm
+      setRecentOrders((prev) => upsertRealtimeOrder(prev, updatedOrder));
+      setTables((prev) => applyOrderEventToTablesList(prev, updatedOrder));
 
-      await loadData({ silent: true });
       if (onOrderCompleted) onOrderCompleted(updatedOrder);
       if (onSendKOT) onSendKOT(updatedOrder, newKot, false);
 

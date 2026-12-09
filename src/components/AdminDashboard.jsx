@@ -10,7 +10,6 @@ import AdminActivityLogs from './AdminActivityLogs';
 import AddProductModal from './AddProductModal';
 import EditProductModal from './EditProductModal';
 import ManagerTables from './manager/ManagerTables';
-import { fetchAdminStats } from '../services/api';
 
 export default function AdminDashboard({
   adminUser,
@@ -34,30 +33,11 @@ export default function AdminDashboard({
   }, [initialTab]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [inventoryInitialFilter, setInventoryInitialFilter] = useState('All');
-  const [stats, setStats] = useState(null);
-  const [isStatsLoading, setIsStatsLoading] = useState(true);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [productToEdit, setProductToEdit] = useState(null);
-
-  const loadStats = async () => {
-    if (!token) return;
-    setIsStatsLoading(true);
-    try {
-      const data = await fetchAdminStats(token);
-      setStats(data);
-    } catch (err) {
-      console.error('Failed to load admin metrics:', err);
-    } finally {
-      setIsStatsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadStats();
-  }, [token]);
 
   const handleOpenEdit = (product) => {
     setProductToEdit(product);
@@ -67,14 +47,12 @@ export default function AdminDashboard({
   const handleProductCreatedInternal = (newProd) => {
     onProductCreated(newProd);
     setIsAddModalOpen(false);
-    loadStats();
   };
 
   const handleProductUpdatedInternal = (updatedProd) => {
     onProductUpdated(updatedProd);
     setIsEditModalOpen(false);
     setProductToEdit(null);
-    loadStats();
   };
 
   const adminName = adminUser?.name || 'Administrator';
