@@ -11,6 +11,12 @@ import {
   createOrder,
   addItemsToOrder,
 } from '../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+  isRealtimeConnected,
+} from '../services/realtime';
 
 function buildCatalogFromSources(rawProducts = [], rawRecipes = [], rawMasterCategories = []) {
   const categoryNameSet = new Set(
@@ -246,14 +252,41 @@ export default function WaiterDashboard({
     loadData();
   }, [loadData]);
 
-  // Real-time sync listeners + light visibility-aware polling for table/kitchen status
+  // Real-time Socket.IO sync listeners + fallback polling when disconnected
   useEffect(() => {
-    const syncSilent = () => loadData({ silent: true });
+    let syncTimer = null;
+    const syncSilent = () => {
+      if (syncTimer) return;
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        loadData({ silent: true });
+      }, 100);
+    };
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         loadData({ silent: true });
       }
     };
+
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.TABLE_CREATED,
+        SOCKET_EVENTS.TABLE_UPDATED,
+        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.KOT_UPDATED,
+        SOCKET_EVENTS.KOT_CANCELLED,
+        SOCKET_EVENTS.MENU_ITEM_CREATED,
+        SOCKET_EVENTS.MENU_ITEM_UPDATED,
+        SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED,
+      ],
+      syncSilent
+    );
+    const unsubReconnect = onRealtimeReconnect(() => loadData({ silent: true }));
 
     window.addEventListener('laban_tables_updated', syncSilent);
     window.addEventListener('laban_order_created', syncSilent);
@@ -262,20 +295,29 @@ export default function WaiterDashboard({
     window.addEventListener('focus', syncSilent);
     document.addEventListener('visibilitychange', onVisible);
 
-    const pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+    const disconnectPollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !isRealtimeConnected()) {
         loadData({ silent: true });
       }
     }, 15000);
+    const safetyPollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadData({ silent: true });
+      }
+    }, 60000);
 
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      unsubEvents();
+      unsubReconnect();
       window.removeEventListener('laban_tables_updated', syncSilent);
       window.removeEventListener('laban_order_created', syncSilent);
       window.removeEventListener('laban_order_updated', syncSilent);
       window.removeEventListener('laban_recipes_updated', syncSilent);
       window.removeEventListener('focus', syncSilent);
       document.removeEventListener('visibilitychange', onVisible);
-      clearInterval(pollTimer);
+      clearInterval(disconnectPollTimer);
+      clearInterval(safetyPollTimer);
     };
   }, [loadData]);
 

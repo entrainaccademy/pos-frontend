@@ -38,6 +38,13 @@ import {
   fetchCurrentAuthUser,
   logoutWithAttendance,
 } from './services/api';
+import {
+  SOCKET_EVENTS,
+  connectRealtime,
+  disconnectRealtime,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+} from './services/realtime';
 import './App.css';
 
 // URL path parsing & routing helpers (/login, /superadmin, /admin, /manager, /waiter, /kitchen, /accountant, /inventory, /orders, /pos, /cashier)
@@ -390,6 +397,7 @@ export default function App() {
   });
 
   const clearAllPortalAuthState = useCallback(() => {
+    disconnectRealtime();
     setSuperAdminToken(null);
     setSuperAdminUser(null);
     setAdminToken(null);
@@ -441,6 +449,15 @@ export default function App() {
   const isVerifyingInitialAuth = Boolean(
     activePortalToken && verifiedAuth.token !== activePortalToken && verifiedAuth.isChecking
   );
+
+  // Singleton Socket.IO session lifecycle: connect after verification, disconnect on logout
+  useEffect(() => {
+    if (verifiedUser && activePortalToken) {
+      connectRealtime(activePortalToken);
+    } else {
+      disconnectRealtime();
+    }
+  }, [verifiedUser, activePortalToken]);
 
   // Store & Billing Settings
   const [settings, setSettings] = useState({
@@ -931,6 +948,10 @@ export default function App() {
   }, [verifyHealth, loadBackendProducts, loadBackendRecipes, loadSavedOrders, loadActiveTables, activePortalToken]);
 
   useEffect(() => {
+    let orderSyncTimer = null;
+    let tableSyncTimer = null;
+    let menuSyncTimer = null;
+
     const handleOrderUpdated = () => {
       loadBackendProducts();
       loadBackendRecipes();
@@ -957,6 +978,58 @@ export default function App() {
       }
     };
 
+    const scheduleOrderSync = () => {
+      if (orderSyncTimer) return;
+      orderSyncTimer = setTimeout(() => {
+        orderSyncTimer = null;
+        handleOrderUpdated();
+      }, 100);
+    };
+    const scheduleTableSync = () => {
+      if (tableSyncTimer) return;
+      tableSyncTimer = setTimeout(() => {
+        tableSyncTimer = null;
+        loadActiveTables();
+      }, 100);
+    };
+    const scheduleMenuSync = () => {
+      if (menuSyncTimer) return;
+      menuSyncTimer = setTimeout(() => {
+        menuSyncTimer = null;
+        handleRecipesUpdated();
+      }, 100);
+    };
+
+    const unsubOrderKot = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.KOT_UPDATED,
+        SOCKET_EVENTS.KOT_CANCELLED,
+      ],
+      scheduleOrderSync
+    );
+    const unsubTables = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.TABLE_CREATED,
+        SOCKET_EVENTS.TABLE_UPDATED,
+        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+      ],
+      scheduleTableSync
+    );
+    const unsubMenu = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.MENU_ITEM_CREATED,
+        SOCKET_EVENTS.MENU_ITEM_UPDATED,
+        SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED,
+      ],
+      scheduleMenuSync
+    );
+    const unsubReconnect = onRealtimeReconnect(handleOrderUpdated);
+
     window.addEventListener('laban_order_updated', handleOrderUpdated);
     window.addEventListener('laban_recipes_updated', handleRecipesUpdated);
     window.addEventListener('laban_order_created', handleTablesUpdated);
@@ -964,6 +1037,13 @@ export default function App() {
     window.addEventListener('focus', handleFocusRefresh);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      if (orderSyncTimer) clearTimeout(orderSyncTimer);
+      if (tableSyncTimer) clearTimeout(tableSyncTimer);
+      if (menuSyncTimer) clearTimeout(menuSyncTimer);
+      unsubOrderKot();
+      unsubTables();
+      unsubMenu();
+      unsubReconnect();
       window.removeEventListener('laban_order_updated', handleOrderUpdated);
       window.removeEventListener('laban_recipes_updated', handleRecipesUpdated);
       window.removeEventListener('laban_order_created', handleTablesUpdated);

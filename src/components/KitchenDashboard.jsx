@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchSavedOrders, updateOrderStatus } from '../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+  isRealtimeConnected,
+} from '../services/realtime';
 
 export default function KitchenDashboard({ user, token, onLogout, onOpenProfile, onSwitchToPOS }) {
   const [orders, setOrders] = useState([]);
@@ -22,8 +28,40 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
 
   useEffect(() => {
     loadKitchenOrders();
-    const interval = setInterval(loadKitchenOrders, 10000); // 10s live polling
-    return () => clearInterval(interval);
+
+    const syncFromSocket = () => {
+      setTicketStatuses({});
+      loadKitchenOrders();
+    };
+
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.KOT_UPDATED,
+        SOCKET_EVENTS.KOT_CANCELLED,
+      ],
+      syncFromSocket
+    );
+    const unsubReconnect = onRealtimeReconnect(syncFromSocket);
+
+    // Fallback polling: run rarely when Socket.IO is healthy, more often only if disconnected
+    const interval = setInterval(() => {
+      if (!isRealtimeConnected()) {
+        loadKitchenOrders();
+      }
+    }, 15000);
+    const safetyInterval = setInterval(loadKitchenOrders, 60000);
+
+    return () => {
+      unsubEvents();
+      unsubReconnect();
+      clearInterval(interval);
+      clearInterval(safetyInterval);
+    };
   }, [loadKitchenOrders]);
 
   const handleUpdateStatus = async (orderId, newStatus) => {

@@ -8,6 +8,12 @@ import {
   mergeOrders,
   updateOrderStatus,
 } from '../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+  isRealtimeConnected,
+} from '../services/realtime';
 
 const TABLE_STATUS_COLORS = {
   Available: {
@@ -130,11 +136,47 @@ export default function TableSelectionPage({
   }, [loadActiveTables]);
 
   useEffect(() => {
-    const sync = () => loadActiveTables();
+    let syncTimer = null;
+    const sync = () => {
+      if (syncTimer) return;
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        loadActiveTables();
+      }, 100);
+    };
+
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.TABLE_CREATED,
+        SOCKET_EVENTS.TABLE_UPDATED,
+        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.KOT_UPDATED,
+        SOCKET_EVENTS.KOT_CANCELLED,
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+      ],
+      sync
+    );
+    const unsubReconnect = onRealtimeReconnect(() => loadActiveTables());
+
+    // Fallback safety sync only if Socket.IO disconnects
+    const disconnectPoll = setInterval(() => {
+      if (!isRealtimeConnected()) {
+        loadActiveTables();
+      }
+    }, 15000);
+
     window.addEventListener('laban_order_created', sync);
     window.addEventListener('laban_order_updated', sync);
     window.addEventListener('laban_tables_updated', sync);
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      unsubEvents();
+      unsubReconnect();
+      clearInterval(disconnectPoll);
       window.removeEventListener('laban_order_created', sync);
       window.removeEventListener('laban_order_updated', sync);
       window.removeEventListener('laban_tables_updated', sync);

@@ -1,5 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { fetchFilteredOrders } from '../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+  isRealtimeConnected,
+} from '../services/realtime';
 import {
   getKolkataTodayString,
   getKolkataYesterdayString,
@@ -60,32 +66,68 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
     }
   };
 
+  const loadOrdersRef = useRef(loadOrders);
+  loadOrdersRef.current = loadOrders;
+
   useEffect(() => {
     loadOrders();
   }, [selectedDate, selectedStatus, selectedServiceType]);
 
-  // Real-time synchronization
+  // Real-time synchronization (Socket.IO primary + fallback polling when disconnected)
   useEffect(() => {
-    const handleSync = () => loadOrders();
+    let syncTimer = null;
+    const triggerLoad = () => loadOrdersRef.current?.();
+    const scheduleSync = () => {
+      if (syncTimer) return;
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        triggerLoad();
+      }, 100);
+    };
+
+    const handleSync = () => triggerLoad();
     const handleStorage = (e) => {
-      if (e.key === 'laban_last_order_timestamp') loadOrders();
+      if (e.key === 'laban_last_order_timestamp') triggerLoad();
     };
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') loadOrders();
+      if (document.visibilityState === 'visible') triggerLoad();
     };
+
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.KOT_UPDATED,
+        SOCKET_EVENTS.KOT_CANCELLED,
+      ],
+      scheduleSync
+    );
+    const unsubReconnect = onRealtimeReconnect(handleSync);
 
     window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', handleSync);
     document.addEventListener('visibilitychange', handleVisibility);
 
-    const pollTimer = setInterval(loadOrders, 6000);
+    const disconnectPollTimer = setInterval(() => {
+      if (!isRealtimeConnected()) {
+        triggerLoad();
+      }
+    }, 15000);
+    const pollTimer = setInterval(triggerLoad, 60000);
 
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      unsubEvents();
+      unsubReconnect();
       window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleSync);
       document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(disconnectPollTimer);
       clearInterval(pollTimer);
     };
   }, []);

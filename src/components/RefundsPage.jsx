@@ -1,5 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchFilteredOrders } from '../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+} from '../services/realtime';
 import { formatKolkataDateTime } from '../utils/dateUtils';
 import AdminOrderDetailsModal from './AdminOrderDetailsModal';
 
@@ -42,11 +47,24 @@ export default function RefundsPage({
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') loadOrders();
     };
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+      ],
+      handleSync
+    );
+    const unsubReconnect = onRealtimeReconnect(handleSync);
+
     window.addEventListener('laban_order_updated', handleSync);
     window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('focus', handleSync);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      unsubEvents();
+      unsubReconnect();
       window.removeEventListener('laban_order_updated', handleSync);
       window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('focus', handleSync);

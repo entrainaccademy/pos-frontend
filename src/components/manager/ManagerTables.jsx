@@ -7,6 +7,11 @@ import {
   deleteTable,
   unmergeTables,
 } from '../../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+} from '../../services/realtime';
 
 const PRESET_SECTIONS = ['Main Area', 'Family Area', 'Outdoor / Patio', 'VIP Lounge'];
 
@@ -53,11 +58,37 @@ export default function ManagerTables({ token, onSwitchToPOS }) {
   }, [loadTables]);
 
   useEffect(() => {
-    const handleSync = () => loadTables();
+    let syncTimer = null;
+    const handleSync = () => {
+      if (syncTimer) return;
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        loadTables();
+      }, 100);
+    };
+
+    const unsubEvents = subscribeRealtimeEvents(
+      [
+        SOCKET_EVENTS.TABLE_CREATED,
+        SOCKET_EVENTS.TABLE_UPDATED,
+        SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+        SOCKET_EVENTS.KOT_CREATED,
+        SOCKET_EVENTS.ORDER_CREATED,
+        SOCKET_EVENTS.ORDER_UPDATED,
+        SOCKET_EVENTS.ORDER_COMPLETED,
+        SOCKET_EVENTS.ORDER_CANCELLED,
+      ],
+      handleSync
+    );
+    const unsubReconnect = onRealtimeReconnect(() => loadTables());
+
     window.addEventListener('laban_order_created', handleSync);
     window.addEventListener('laban_order_updated', handleSync);
     window.addEventListener('laban_tables_updated', handleSync);
     return () => {
+      if (syncTimer) clearTimeout(syncTimer);
+      unsubEvents();
+      unsubReconnect();
       window.removeEventListener('laban_order_created', handleSync);
       window.removeEventListener('laban_order_updated', handleSync);
       window.removeEventListener('laban_tables_updated', handleSync);
