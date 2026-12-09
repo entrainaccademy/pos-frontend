@@ -21,7 +21,8 @@ import {
   deleteDiscountRule,
   savePriceBookEntry,
 } from '../../services/api';
-import AddItem from './AddItem';
+import { lazyWithRetry, LazyBoundary, TabLoadingFallback } from '../../utils/lazyWithRetry';
+const AddItem = lazyWithRetry(() => import('./AddItem'), 'add_item_form');
 
 const DEFAULT_STANDARD_UNITS = [
   { id: 'u_nos', name: 'NOS', uomCode: 'NOS', decimalPlaces: 0, status: 'Active' },
@@ -1050,31 +1051,33 @@ export default function ItemsManager({
   // Full-page Add / Edit New Item view matching user design
   if (showAddProductModal || editingProduct) {
     return (
-      <AddItem
-        token={token}
-        editingItem={editingProduct}
-        onClose={() => {
-          setShowAddProductModal(false);
-          setEditingProduct(null);
-        }}
-        onSaved={(savedProduct, isEdit) => {
-          if (isEdit) {
-            if (onProductUpdated) onProductUpdated(savedProduct);
-            showToast(`Item "${savedProduct.name}" updated successfully!`);
-          } else {
-            if (onProductCreated) onProductCreated(savedProduct);
-            showToast(`Item "${savedProduct.name}" created successfully!`);
-          }
-          loadMasterDataFromDb();
-          setShowAddProductModal(false);
-          setEditingProduct(null);
-        }}
-        onMasterDataChanged={loadMasterDataFromDb}
-        existingCategories={customCategories}
-        existingBrands={customBrands}
-        existingUnits={customUnits}
-        allProducts={products}
-      />
+      <LazyBoundary resetKey="add_item" fallback={<TabLoadingFallback />}>
+        <AddItem
+          token={token}
+          editingItem={editingProduct}
+          onClose={() => {
+            setShowAddProductModal(false);
+            setEditingProduct(null);
+          }}
+          onSaved={(savedProduct, isEdit) => {
+            if (isEdit) {
+              if (onProductUpdated) onProductUpdated(savedProduct);
+              showToast(`Item "${savedProduct.name}" updated successfully!`);
+            } else {
+              if (onProductCreated) onProductCreated(savedProduct);
+              showToast(`Item "${savedProduct.name}" created successfully!`);
+            }
+            loadMasterDataFromDb();
+            setShowAddProductModal(false);
+            setEditingProduct(null);
+          }}
+          onMasterDataChanged={loadMasterDataFromDb}
+          existingCategories={customCategories}
+          existingBrands={customBrands}
+          existingUnits={customUnits}
+          allProducts={products}
+        />
+      </LazyBoundary>
     );
   }
 

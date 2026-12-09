@@ -1,30 +1,6 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import POSNavRail from './components/POSNavRail';
-import OrdersPage from './components/OrdersPage';
-import RefundsPage from './components/RefundsPage';
-import TableSelectionPage from './components/TableSelectionPage';
-import POSHeader from './components/POSHeader';
-import BillManagerBar from './components/BillManagerBar';
-import ProductCatalog from './components/ProductCatalog';
-import OrderSummary from './components/OrderSummary';
-import KOTModal from './components/KOTModal';
-import OrderHistoryModal from './components/OrderHistoryModal';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import LoginPage from './components/LoginPage';
-import ActivateAccountPage from './components/ActivateAccountPage';
-import AddProductModal from './components/AddProductModal';
-import EditProductModal from './components/EditProductModal';
-import UpdateBillItemModal from './components/UpdateBillItemModal';
-import MenuManagementModal from './components/MenuManagementModal';
-import MergeBillsModal from './components/MergeBillsModal';
-import AdminDashboard from './components/AdminDashboard';
-import ManagerDashboard from './components/manager/ManagerDashboard';
-import MyProfilePage from './components/account/MyProfilePage';
-import ChangePasswordPage from './components/account/ChangePasswordPage';
-import SuperAdminDashboard from './components/SuperAdminDashboard';
-import WaiterDashboard from './components/WaiterDashboard';
-import KitchenDashboard from './components/KitchenDashboard';
-import AccountantDashboard from './components/AccountantDashboard';
-import InventoryDashboard from './components/InventoryDashboard';
+import { lazyWithRetry, LazyBoundary, PortalLoadingFallback } from './utils/lazyWithRetry';
 import {
   checkBackendHealth,
   fetchProducts,
@@ -53,6 +29,30 @@ import {
   applyMenuRealtimePatch,
 } from './utils/realtimeSync';
 import './App.css';
+
+// Lazy-loaded role portals, route views, and heavy modals (placed above route helper exports)
+const ActivateAccountPage = lazyWithRetry(() => import('./components/ActivateAccountPage'), 'activate_account');
+const CashierPOSWorkspace = lazyWithRetry(() => import('./components/CashierPOSWorkspace'), 'cashier_pos');
+const POSNavRail = lazyWithRetry(() => import('./components/POSNavRail'), 'pos_nav_rail');
+const OrdersPage = lazyWithRetry(() => import('./components/OrdersPage'), 'orders_page');
+const RefundsPage = lazyWithRetry(() => import('./components/RefundsPage'), 'refunds_page');
+const TableSelectionPage = lazyWithRetry(() => import('./components/TableSelectionPage'), 'table_select');
+const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard'), 'admin_dash');
+const ManagerDashboard = lazyWithRetry(() => import('./components/manager/ManagerDashboard'), 'manager_dash');
+const SuperAdminDashboard = lazyWithRetry(() => import('./components/SuperAdminDashboard'), 'superadmin_dash');
+const WaiterDashboard = lazyWithRetry(() => import('./components/WaiterDashboard'), 'waiter_dash');
+const KitchenDashboard = lazyWithRetry(() => import('./components/KitchenDashboard'), 'kitchen_dash');
+const AccountantDashboard = lazyWithRetry(() => import('./components/AccountantDashboard'), 'accountant_dash');
+const InventoryDashboard = lazyWithRetry(() => import('./components/InventoryDashboard'), 'inventory_dash');
+const MyProfilePage = lazyWithRetry(() => import('./components/account/MyProfilePage'), 'profile_page');
+const ChangePasswordPage = lazyWithRetry(() => import('./components/account/ChangePasswordPage'), 'change_pw');
+const KOTModal = lazyWithRetry(() => import('./components/KOTModal'), 'kot_modal');
+const OrderHistoryModal = lazyWithRetry(() => import('./components/OrderHistoryModal'), 'order_history_modal');
+const AddProductModal = lazyWithRetry(() => import('./components/AddProductModal'), 'add_product_modal');
+const EditProductModal = lazyWithRetry(() => import('./components/EditProductModal'), 'edit_product_modal');
+const UpdateBillItemModal = lazyWithRetry(() => import('./components/UpdateBillItemModal'), 'update_bill_item_modal');
+const MenuManagementModal = lazyWithRetry(() => import('./components/MenuManagementModal'), 'menu_mgmt_modal');
+const MergeBillsModal = lazyWithRetry(() => import('./components/MergeBillsModal'), 'merge_bills_modal');
 
 // URL path parsing & routing helpers (/login, /superadmin, /admin, /manager, /waiter, /kitchen, /accountant, /inventory, /orders, /pos, /cashier)
 export function getInitialViewMode(pathname = typeof window !== 'undefined' ? window.location.pathname : '/') {
@@ -1831,14 +1831,32 @@ export default function App() {
     navigateTo('orders');
   };
 
+  // Selective idle preload of KOT/receipt print modal only for Cashier & Waiter workflows
+  useEffect(() => {
+    if (!verifiedUser || viewMode === 'login') return;
+    if (verifiedRole !== 'cashier' && verifiedRole !== 'waiter') return;
+    const timer = setTimeout(() => {
+      import('./components/KOTModal').catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [verifiedUser, verifiedRole, viewMode]);
+
   // =============================================================
   // 0. PUBLIC ACCOUNT ACTIVATION & PASSWORD RESET ROUTES
   // =============================================================
   if (viewMode === 'activate-account') {
-    return <ActivateAccountPage mode="activate" onGoToLogin={() => navigateTo('login', true)} />;
+    return (
+      <LazyBoundary resetKey="activate-account" fallback={<PortalLoadingFallback label="Loading account activation..." />}>
+        <ActivateAccountPage mode="activate" onGoToLogin={() => navigateTo('login', true)} />
+      </LazyBoundary>
+    );
   }
   if (viewMode === 'reset-password') {
-    return <ActivateAccountPage mode="reset" onGoToLogin={() => navigateTo('login', true)} />;
+    return (
+      <LazyBoundary resetKey="reset-password" fallback={<PortalLoadingFallback label="Loading password reset..." />}>
+        <ActivateAccountPage mode="reset" onGoToLogin={() => navigateTo('login', true)} />
+      </LazyBoundary>
+    );
   }
 
   // =============================================================
@@ -1906,272 +1924,296 @@ export default function App() {
   // Render Dedicated Orders & Receipts Page View (/orders)
   if (viewMode === 'orders') {
     return (
-      <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-        {/* Orders Page Main Content */}
-        <div className="flex-1 flex flex-col min-w-0">
-          <OrdersPage
-            onSwitchToPOS={() => navigateTo('pos')}
-            onOpenTables={() => {
-              setPendingTableDraft(null);
-              navigateTo('table-select');
-            }}
-            onSelectOrderToReprint={handleSelectOrderToReprint}
-          />
+      <LazyBoundary resetKey="orders" fallback={<PortalLoadingFallback label="Loading orders..." />}>
+        <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+          {/* Orders Page Main Content */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <OrdersPage
+              onSwitchToPOS={() => navigateTo('pos')}
+              onOpenTables={() => {
+                setPendingTableDraft(null);
+                navigateTo('table-select');
+              }}
+              onSelectOrderToReprint={handleSelectOrderToReprint}
+            />
+          </div>
+
+          {/* Bottom Navigation Bar */}
+          <div className="w-full shrink-0 sticky bottom-0 z-30">
+            <POSNavRail
+              activeView={showMenuManagementModal ? 'menu' : 'orders'}
+              onNavigate={handleNavigateRail}
+              onOpenHistory={() => navigateTo('orders')}
+              onOpenMenuManagement={handleOpenMenuManagement}
+              currentUser={verifiedUser}
+              isSuperAdminLoggedIn={!!superAdminToken}
+              superAdminUser={superAdminUser}
+              isAdminLoggedIn={!!adminToken}
+              adminUser={adminUser}
+              isManagerLoggedIn={!!managerToken}
+              managerUser={managerUser}
+              isCashierLoggedIn={!!cashierToken}
+              cashierUser={cashierUser}
+              onLogout={handleLogout}
+              onOpenProfile={() => navigateTo('profile')}
+              onSuperAdminLogout={handleSuperAdminLogout}
+              onAdminLogout={handleAdminLogout}
+              onManagerLogout={handleManagerLogout}
+              onCashierLogout={handleCashierLogout}
+            />
+          </div>
+
+          {/* Printable KOT Modal for orders viewed in Orders & Receipts */}
+          {activeKOTOrder && (
+            <Suspense fallback={null}>
+              <KOTModal
+                order={activeKOTOrder}
+                settings={settings}
+                isReprint={isReprintMode}
+                autoPrint={autoPrintTrigger}
+                initialMode={kotInitialMode}
+                allowBillPrint={allowBillInModal}
+                allowKotPrint={allowKotInModal}
+                onClose={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+                onNewOrder={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+              />
+            </Suspense>
+          )}
+          {/* Menu Management Modal (When accessed from Orders View) */}
+          {showMenuManagementModal && (
+            <Suspense fallback={null}>
+              <MenuManagementModal
+                isOpen={showMenuManagementModal}
+                onClose={handleCloseMenuManagementModal}
+                products={products}
+                token={activeMenuToken}
+                onOpenAddProduct={() => setShowAddProductModal(true)}
+                onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
+                onProductUpdated={handleProductUpdatedFromPOS}
+              />
+            </Suspense>
+          )}
+
+          {/* Edit Menu Product Modal */}
+          {!!productToEditOnPOS && (
+            <Suspense fallback={null}>
+              <EditProductModal
+                isOpen={!!productToEditOnPOS}
+                onClose={handleCloseEditProductModal}
+                product={productToEditOnPOS}
+                token={activeMenuToken}
+                onProductUpdated={handleProductUpdatedFromPOS}
+              />
+            </Suspense>
+          )}
+
+          {/* Add New Product Modal */}
+          {showAddProductModal && (
+            <Suspense fallback={null}>
+              <AddProductModal
+                isOpen={showAddProductModal}
+                onClose={handleCloseAddProductModal}
+                token={activeMenuToken}
+                onProductCreated={handleProductCreatedFromPOS}
+              />
+            </Suspense>
+          )}
         </div>
-
-        {/* Bottom Navigation Bar */}
-        <div className="w-full shrink-0 sticky bottom-0 z-30">
-          <POSNavRail
-            activeView={showMenuManagementModal ? 'menu' : 'orders'}
-            onNavigate={handleNavigateRail}
-            onOpenHistory={() => navigateTo('orders')}
-            onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={verifiedUser}
-            isSuperAdminLoggedIn={!!superAdminToken}
-            superAdminUser={superAdminUser}
-            isAdminLoggedIn={!!adminToken}
-            adminUser={adminUser}
-            isManagerLoggedIn={!!managerToken}
-            managerUser={managerUser}
-            isCashierLoggedIn={!!cashierToken}
-            cashierUser={cashierUser}
-            onLogout={handleLogout}
-            onOpenProfile={() => navigateTo('profile')}
-            onSuperAdminLogout={handleSuperAdminLogout}
-            onAdminLogout={handleAdminLogout}
-            onManagerLogout={handleManagerLogout}
-            onCashierLogout={handleCashierLogout}
-          />
-        </div>
-
-        {/* Printable KOT Modal for orders viewed in Orders & Receipts */}
-        {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
-            settings={settings}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            initialMode={kotInitialMode}
-            allowBillPrint={allowBillInModal}
-            allowKotPrint={allowKotInModal}
-            onClose={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
-          />
-        )}
-        {/* Menu Management Modal (When accessed from Orders View) */}
-        <MenuManagementModal
-          isOpen={showMenuManagementModal}
-          onClose={handleCloseMenuManagementModal}
-          products={products}
-          token={activeMenuToken}
-          onOpenAddProduct={() => setShowAddProductModal(true)}
-          onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
-          onProductUpdated={handleProductUpdatedFromPOS}
-        />
-
-        {/* Edit Menu Product Modal */}
-        <EditProductModal
-          isOpen={!!productToEditOnPOS}
-          onClose={handleCloseEditProductModal}
-          product={productToEditOnPOS}
-          token={activeMenuToken}
-          onProductUpdated={handleProductUpdatedFromPOS}
-        />
-
-        {/* Add New Product Modal */}
-        <AddProductModal
-          isOpen={showAddProductModal}
-          onClose={handleCloseAddProductModal}
-          token={activeMenuToken}
-          onProductCreated={handleProductCreatedFromPOS}
-        />
-      </div>
+      </LazyBoundary>
     );
   }
 
   // Render Dedicated Refunds & Cancellations View (/refunds)
   if (viewMode === 'refund') {
     return (
-      <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-        {/* Refunds Page Main Content */}
-        <div className="flex-1 flex flex-col min-w-0">
-          <RefundsPage
-            token={adminToken || managerToken || cashierToken || superAdminToken || null}
-            onSwitchToPOS={() => navigateTo('pos')}
-            onSelectOrderToReprint={handleSelectOrderToReprint}
-            onRefundCompleted={() => {
-              loadBackendProducts();
-              loadBackendRecipes();
-              loadSavedOrders();
-            }}
-          />
-        </div>
+      <LazyBoundary resetKey="refund" fallback={<PortalLoadingFallback label="Loading refunds..." />}>
+        <div className="flex flex-col min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+          {/* Refunds Page Main Content */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <RefundsPage
+              token={adminToken || managerToken || cashierToken || superAdminToken || null}
+              onSwitchToPOS={() => navigateTo('pos')}
+              onSelectOrderToReprint={handleSelectOrderToReprint}
+              onRefundCompleted={() => {
+                loadBackendProducts();
+                loadBackendRecipes();
+                loadSavedOrders();
+              }}
+            />
+          </div>
 
-        {/* Bottom Navigation Bar */}
-        <div className="w-full shrink-0 sticky bottom-0 z-30">
-          <POSNavRail
-            activeView="refund"
-            onNavigate={handleNavigateRail}
-            onOpenHistory={() => navigateTo('orders')}
-            onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={verifiedUser}
-            isSuperAdminLoggedIn={!!superAdminToken}
-            superAdminUser={superAdminUser}
-            isAdminLoggedIn={!!adminToken}
-            adminUser={adminUser}
-            isManagerLoggedIn={!!managerToken}
-            managerUser={managerUser}
-            isCashierLoggedIn={!!cashierToken}
-            cashierUser={cashierUser}
-            onLogout={handleLogout}
-            onOpenProfile={() => navigateTo('profile')}
-            onSuperAdminLogout={handleSuperAdminLogout}
-            onAdminLogout={handleAdminLogout}
-            onManagerLogout={handleManagerLogout}
-            onCashierLogout={handleCashierLogout}
-          />
-        </div>
+          {/* Bottom Navigation Bar */}
+          <div className="w-full shrink-0 sticky bottom-0 z-30">
+            <POSNavRail
+              activeView="refund"
+              onNavigate={handleNavigateRail}
+              onOpenHistory={() => navigateTo('orders')}
+              onOpenMenuManagement={handleOpenMenuManagement}
+              currentUser={verifiedUser}
+              isSuperAdminLoggedIn={!!superAdminToken}
+              superAdminUser={superAdminUser}
+              isAdminLoggedIn={!!adminToken}
+              adminUser={adminUser}
+              isManagerLoggedIn={!!managerToken}
+              managerUser={managerUser}
+              isCashierLoggedIn={!!cashierToken}
+              cashierUser={cashierUser}
+              onLogout={handleLogout}
+              onOpenProfile={() => navigateTo('profile')}
+              onSuperAdminLogout={handleSuperAdminLogout}
+              onAdminLogout={handleAdminLogout}
+              onManagerLogout={handleManagerLogout}
+              onCashierLogout={handleCashierLogout}
+            />
+          </div>
 
-        {/* Printable KOT Modal for orders viewed in Refunds */}
-        {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
-            settings={settings}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            initialMode={kotInitialMode}
-            onClose={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
-          />
-        )}
-      </div>
+          {/* Printable KOT Modal for orders viewed in Refunds */}
+          {activeKOTOrder && (
+            <Suspense fallback={null}>
+              <KOTModal
+                order={activeKOTOrder}
+                settings={settings}
+                isReprint={isReprintMode}
+                autoPrint={autoPrintTrigger}
+                initialMode={kotInitialMode}
+                onClose={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+                onNewOrder={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </LazyBoundary>
     );
   }
 
   // Render Table Selection & Settlement View (/tables when Enable Table-Based Ordering is ON)
   if (viewMode === 'table-select') {
     return (
-      <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-        <div className="flex-1 flex flex-col min-w-0 lg:min-h-0">
-          <TableSelectionPage
-            token={activePortalToken}
-            tables={activeTables}
-            settings={settings}
-            pendingDraft={pendingTableDraft}
-            isSubmittingOrder={isSubmittingOrder}
-            orderError={orderError}
-            onBackToPOS={() => {
-              setOrderError(null);
-              navigateTo('pos');
-            }}
-            onConfirmTableOrder={(tableOrderPayload) => handleConfirmOrder(tableOrderPayload)}
-            onAddMoreItemsToTable={(table, order) => {
-              setOrderError(null);
-              setPendingTableDraft(null);
-              setAddingToOrder({ table, order });
-              updateActiveBill((b) => ({
-                ...b,
-                serviceType: 'Dine in',
-                tableNumber: table.name,
-                cartItems: [],
-              }));
-              navigateTo('pos');
-            }}
-            onPrintTableKOT={(order, kotOverride = null) => {
-              setKotOverrideData(kotOverride);
-              setKotInitialMode('kot');
-              setAllowBillInModal(false);
-              setAllowKotInModal(true);
-              setActiveKOTOrder(order);
-              setIsReprintMode(true);
-              setAutoPrintTrigger(false);
-            }}
-            onTableBillGenerated={(billedOrder) => {
-              setOrderHistory((prev) => upsertRealtimeOrder(prev, billedOrder));
-              setActiveTables((prev) => applyOrderEventToTablesList(prev, billedOrder));
-              setKotOverrideData(null);
-              setKotInitialMode('receipt');
-              setAllowBillInModal(true);
-              setAllowKotInModal(false);
-              setActiveKOTOrder(billedOrder);
-              setIsReprintMode(false);
-              setAutoPrintTrigger(true);
-            }}
-            onTableOrderSettled={(settledOrder) => {
-              setOrderHistory((prev) => upsertRealtimeOrder(prev, settledOrder));
-              setActiveTables((prev) => applyOrderEventToTablesList(prev, settledOrder));
-              setKotOverrideData(null);
-              setKotInitialMode('receipt');
-              setAllowBillInModal(true);
-              setAllowKotInModal(false);
-              setActiveKOTOrder(settledOrder);
-              setIsReprintMode(false);
-              setAutoPrintTrigger(true);
-              navigateTo('pos');
-            }}
-          />
-        </div>
+      <LazyBoundary resetKey="table-select" fallback={<PortalLoadingFallback label="Loading tables..." />}>
+        <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+          <div className="flex-1 flex flex-col min-w-0 lg:min-h-0">
+            <TableSelectionPage
+              token={activePortalToken}
+              tables={activeTables}
+              settings={settings}
+              pendingDraft={pendingTableDraft}
+              isSubmittingOrder={isSubmittingOrder}
+              orderError={orderError}
+              onBackToPOS={() => {
+                setOrderError(null);
+                navigateTo('pos');
+              }}
+              onConfirmTableOrder={(tableOrderPayload) => handleConfirmOrder(tableOrderPayload)}
+              onAddMoreItemsToTable={(table, order) => {
+                setOrderError(null);
+                setPendingTableDraft(null);
+                setAddingToOrder({ table, order });
+                updateActiveBill((b) => ({
+                  ...b,
+                  serviceType: 'Dine in',
+                  tableNumber: table.name,
+                  cartItems: [],
+                }));
+                navigateTo('pos');
+              }}
+              onPrintTableKOT={(order, kotOverride = null) => {
+                setKotOverrideData(kotOverride);
+                setKotInitialMode('kot');
+                setAllowBillInModal(false);
+                setAllowKotInModal(true);
+                setActiveKOTOrder(order);
+                setIsReprintMode(true);
+                setAutoPrintTrigger(false);
+              }}
+              onTableBillGenerated={(billedOrder) => {
+                setOrderHistory((prev) => upsertRealtimeOrder(prev, billedOrder));
+                setActiveTables((prev) => applyOrderEventToTablesList(prev, billedOrder));
+                setKotOverrideData(null);
+                setKotInitialMode('receipt');
+                setAllowBillInModal(true);
+                setAllowKotInModal(false);
+                setActiveKOTOrder(billedOrder);
+                setIsReprintMode(false);
+                setAutoPrintTrigger(true);
+              }}
+              onTableOrderSettled={(settledOrder) => {
+                setOrderHistory((prev) => upsertRealtimeOrder(prev, settledOrder));
+                setActiveTables((prev) => applyOrderEventToTablesList(prev, settledOrder));
+                setKotOverrideData(null);
+                setKotInitialMode('receipt');
+                setAllowBillInModal(true);
+                setAllowKotInModal(false);
+                setActiveKOTOrder(settledOrder);
+                setIsReprintMode(false);
+                setAutoPrintTrigger(true);
+                navigateTo('pos');
+              }}
+            />
+          </div>
 
-        <div className="w-full shrink-0 sticky bottom-0 z-30">
-          <POSNavRail
-            activeView="table-select"
-            onNavigate={handleNavigateRail}
-            onOpenHistory={() => navigateTo('orders')}
-            onOpenMenuManagement={handleOpenMenuManagement}
-            currentUser={verifiedUser}
-            isSuperAdminLoggedIn={!!superAdminToken}
-            superAdminUser={superAdminUser}
-            isAdminLoggedIn={!!adminToken}
-            adminUser={adminUser}
-            isManagerLoggedIn={!!managerToken}
-            managerUser={managerUser}
-            isCashierLoggedIn={!!cashierToken}
-            cashierUser={cashierUser}
-            onLogout={handleLogout}
-            onOpenProfile={() => navigateTo('profile')}
-            onSuperAdminLogout={handleSuperAdminLogout}
-            onAdminLogout={handleAdminLogout}
-            onManagerLogout={handleManagerLogout}
-            onCashierLogout={handleCashierLogout}
-          />
-        </div>
+          <div className="w-full shrink-0 sticky bottom-0 z-30">
+            <POSNavRail
+              activeView="table-select"
+              onNavigate={handleNavigateRail}
+              onOpenHistory={() => navigateTo('orders')}
+              onOpenMenuManagement={handleOpenMenuManagement}
+              currentUser={verifiedUser}
+              isSuperAdminLoggedIn={!!superAdminToken}
+              superAdminUser={superAdminUser}
+              isAdminLoggedIn={!!adminToken}
+              adminUser={adminUser}
+              isManagerLoggedIn={!!managerToken}
+              managerUser={managerUser}
+              isCashierLoggedIn={!!cashierToken}
+              cashierUser={cashierUser}
+              onLogout={handleLogout}
+              onOpenProfile={() => navigateTo('profile')}
+              onSuperAdminLogout={handleSuperAdminLogout}
+              onAdminLogout={handleAdminLogout}
+              onManagerLogout={handleManagerLogout}
+              onCashierLogout={handleCashierLogout}
+            />
+          </div>
 
-        {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
-            kotOverride={kotOverrideData}
-            settings={settings}
-            waiterName={verifiedUser?.name || ''}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            initialMode={kotInitialMode}
-            allowBillPrint={allowBillInModal}
-            allowKotPrint={allowKotInModal}
-            onClose={() => {
-              setActiveKOTOrder(null);
-              setKotOverrideData(null);
-              setAutoPrintTrigger(false);
-            }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setKotOverrideData(null);
-              setAutoPrintTrigger(false);
-            }}
-          />
-        )}
-      </div>
+          {activeKOTOrder && (
+            <Suspense fallback={null}>
+              <KOTModal
+                order={activeKOTOrder}
+                kotOverride={kotOverrideData}
+                settings={settings}
+                waiterName={verifiedUser?.name || ''}
+                isReprint={isReprintMode}
+                autoPrint={autoPrintTrigger}
+                initialMode={kotInitialMode}
+                allowBillPrint={allowBillInModal}
+                allowKotPrint={allowKotInModal}
+                onClose={() => {
+                  setActiveKOTOrder(null);
+                  setKotOverrideData(null);
+                  setAutoPrintTrigger(false);
+                }}
+                onNewOrder={() => {
+                  setActiveKOTOrder(null);
+                  setKotOverrideData(null);
+                  setAutoPrintTrigger(false);
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </LazyBoundary>
     );
   }
 
@@ -2182,45 +2224,49 @@ export default function App() {
     }
 
     return (
-      <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
-        <ManagerDashboard
-          managerUser={verifiedUser}
-          token={managerToken || adminToken}
-          products={products}
-          onProductCreated={handleProductCreated}
-          onProductUpdated={handleProductUpdated}
-          onRecipesChanged={() => {
-            loadBackendRecipes();
-            loadBackendProducts();
-          }}
-          onLogout={handleLogout}
-          onSettingsSaved={(newSettings) => setSettings((prev) => ({ ...prev, ...newSettings }))}
-          onReprintOrder={(order) => {
-            setActiveKOTOrder(order);
-            setIsReprintMode(true);
-            setAutoPrintTrigger(false);
-          }}
-          settings={settings}
-        />
-
-        {/* Printable KOT Modal for orders viewed in Manager Orders */}
-        {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
+      <LazyBoundary resetKey="manager" fallback={<PortalLoadingFallback label="Loading manager dashboard..." />}>
+        <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
+          <ManagerDashboard
+            managerUser={verifiedUser}
+            token={managerToken || adminToken}
+            products={products}
+            onProductCreated={handleProductCreated}
+            onProductUpdated={handleProductUpdated}
+            onRecipesChanged={() => {
+              loadBackendRecipes();
+              loadBackendProducts();
+            }}
+            onLogout={handleLogout}
+            onSettingsSaved={(newSettings) => setSettings((prev) => ({ ...prev, ...newSettings }))}
+            onReprintOrder={(order) => {
+              setActiveKOTOrder(order);
+              setIsReprintMode(true);
+              setAutoPrintTrigger(false);
+            }}
             settings={settings}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            onClose={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
           />
-        )}
-      </div>
+
+          {/* Printable KOT Modal for orders viewed in Manager Orders */}
+          {activeKOTOrder && (
+            <Suspense fallback={null}>
+              <KOTModal
+                order={activeKOTOrder}
+                settings={settings}
+                isReprint={isReprintMode}
+                autoPrint={autoPrintTrigger}
+                onClose={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+                onNewOrder={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </LazyBoundary>
     );
   }
 
@@ -2231,11 +2277,13 @@ export default function App() {
     }
 
     return (
-      <SuperAdminDashboard
-        token={superAdminToken}
-        user={verifiedUser}
-        onLogout={handleLogout}
-      />
+      <LazyBoundary resetKey="superadmin" fallback={<PortalLoadingFallback label="Loading platform console..." />}>
+        <SuperAdminDashboard
+          token={superAdminToken}
+          user={verifiedUser}
+          onLogout={handleLogout}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -2243,12 +2291,14 @@ export default function App() {
   if (viewMode === 'change-password') {
     const homeMode = getHomeModeForRole(verifiedRole);
     return (
-      <ChangePasswordPage
-        token={activePortalToken}
-        currentUser={verifiedUser}
-        onBackToWorkspace={() => navigateTo(homeMode, true)}
-        onLogout={handleLogout}
-      />
+      <LazyBoundary resetKey="change-password" fallback={<PortalLoadingFallback label="Loading security settings..." />}>
+        <ChangePasswordPage
+          token={activePortalToken}
+          currentUser={verifiedUser}
+          onBackToWorkspace={() => navigateTo(homeMode, true)}
+          onLogout={handleLogout}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -2256,43 +2306,45 @@ export default function App() {
   if (viewMode === 'profile') {
     const homeMode = getHomeModeForRole(verifiedRole);
     return (
-      <div className="min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 sm:px-6 py-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <LazyBoundary resetKey="profile" fallback={<PortalLoadingFallback label="Loading profile..." />}>
+        <div className="min-h-screen bg-[#F4F5F7] text-slate-800 font-sans antialiased">
+          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 sm:px-6 py-2.5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigateTo(homeMode, true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+              >
+                &larr; Back to Workspace
+              </button>
+              <span className="text-lg font-black tracking-tight leading-none select-none">
+                <span className="text-slate-900">Nex</span>
+                <span className="text-orange-500">POS</span>
+              </span>
+            </div>
             <button
               type="button"
-              onClick={() => navigateTo(homeMode, true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+              onClick={handleLogout}
+              className="cursor-pointer rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
             >
-              &larr; Back to Workspace
+              Sign Out
             </button>
-            <span className="text-lg font-black tracking-tight leading-none select-none">
-              <span className="text-slate-900">Nex</span>
-              <span className="text-orange-500">POS</span>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="cursor-pointer rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
-          >
-            Sign Out
-          </button>
-        </header>
-        <main className="p-4 sm:p-6">
-          <MyProfilePage
-            token={activePortalToken}
-            currentUser={verifiedUser}
-            onUpdateUser={(updated) => {
-              setVerifiedAuth((prev) => ({
-                ...prev,
-                user: prev.user ? { ...prev.user, ...updated } : updated,
-              }));
-            }}
-            onLogout={handleLogout}
-          />
-        </main>
-      </div>
+          </header>
+          <main className="p-4 sm:p-6">
+            <MyProfilePage
+              token={activePortalToken}
+              currentUser={verifiedUser}
+              onUpdateUser={(updated) => {
+                setVerifiedAuth((prev) => ({
+                  ...prev,
+                  user: prev.user ? { ...prev.user, ...updated } : updated,
+                }));
+              }}
+              onLogout={handleLogout}
+            />
+          </main>
+        </div>
+      </LazyBoundary>
     );
   }
 
@@ -2303,46 +2355,50 @@ export default function App() {
     }
 
     return (
-      <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
-        <AdminDashboard
-          adminUser={verifiedUser}
-          token={adminToken}
-          products={products}
-          onProductCreated={handleProductCreated}
-          onProductUpdated={handleProductUpdated}
-          onRecipesChanged={() => {
-            loadBackendRecipes();
-            loadBackendProducts();
-          }}
-          onLogout={handleLogout}
-          onOpenProfile={() => navigateTo('profile')}
-          onSettingsSaved={(newSettings) => setSettings(newSettings)}
-          onReprintOrder={(order) => {
-            setActiveKOTOrder(order);
-            setIsReprintMode(true);
-            setAutoPrintTrigger(false);
-          }}
-          initialTab={adminInitialTab}
-        />
-
-        {/* Printable KOT Modal for orders viewed in Admin Orders */}
-        {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
-            settings={settings}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            onClose={() => {
-              setActiveKOTOrder(null);
+      <LazyBoundary resetKey="admin" fallback={<PortalLoadingFallback label="Loading admin dashboard..." />}>
+        <div className="flex min-h-screen flex-col bg-[#F4F5F7]">
+          <AdminDashboard
+            adminUser={verifiedUser}
+            token={adminToken}
+            products={products}
+            onProductCreated={handleProductCreated}
+            onProductUpdated={handleProductUpdated}
+            onRecipesChanged={() => {
+              loadBackendRecipes();
+              loadBackendProducts();
+            }}
+            onLogout={handleLogout}
+            onOpenProfile={() => navigateTo('profile')}
+            onSettingsSaved={(newSettings) => setSettings(newSettings)}
+            onReprintOrder={(order) => {
+              setActiveKOTOrder(order);
+              setIsReprintMode(true);
               setAutoPrintTrigger(false);
             }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setAutoPrintTrigger(false);
-            }}
+            initialTab={adminInitialTab}
           />
-        )}
-      </div>
+
+          {/* Printable KOT Modal for orders viewed in Admin Orders */}
+          {activeKOTOrder && (
+            <Suspense fallback={null}>
+              <KOTModal
+                order={activeKOTOrder}
+                settings={settings}
+                isReprint={isReprintMode}
+                autoPrint={autoPrintTrigger}
+                onClose={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+                onNewOrder={() => {
+                  setActiveKOTOrder(null);
+                  setAutoPrintTrigger(false);
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </LazyBoundary>
     );
   }
 
@@ -2353,7 +2409,7 @@ export default function App() {
     }
 
     return (
-      <>
+      <LazyBoundary resetKey="waiter" fallback={<PortalLoadingFallback label="Loading waiter portal..." />}>
         <WaiterDashboard
           user={verifiedUser}
           token={waiterToken || managerToken || adminToken}
@@ -2381,29 +2437,31 @@ export default function App() {
         />
 
         {activeKOTOrder && (
-          <KOTModal
-            order={activeKOTOrder}
-            kotOverride={kotOverrideData}
-            settings={settings}
-            waiterName={verifiedUser?.name || ''}
-            isReprint={isReprintMode}
-            autoPrint={autoPrintTrigger}
-            initialMode={kotInitialMode}
-            allowBillPrint={false}
-            allowKotPrint={true}
-            onClose={() => {
-              setActiveKOTOrder(null);
-              setKotOverrideData(null);
-              setAutoPrintTrigger(false);
-            }}
-            onNewOrder={() => {
-              setActiveKOTOrder(null);
-              setKotOverrideData(null);
-              setAutoPrintTrigger(false);
-            }}
-          />
+          <Suspense fallback={null}>
+            <KOTModal
+              order={activeKOTOrder}
+              kotOverride={kotOverrideData}
+              settings={settings}
+              waiterName={verifiedUser?.name || ''}
+              isReprint={isReprintMode}
+              autoPrint={autoPrintTrigger}
+              initialMode={kotInitialMode}
+              allowBillPrint={false}
+              allowKotPrint={true}
+              onClose={() => {
+                setActiveKOTOrder(null);
+                setKotOverrideData(null);
+                setAutoPrintTrigger(false);
+              }}
+              onNewOrder={() => {
+                setActiveKOTOrder(null);
+                setKotOverrideData(null);
+                setAutoPrintTrigger(false);
+              }}
+            />
+          </Suspense>
         )}
-      </>
+      </LazyBoundary>
     );
   }
 
@@ -2414,12 +2472,14 @@ export default function App() {
     }
 
     return (
-      <KitchenDashboard
-        user={verifiedUser}
-        token={kitchenToken || managerToken || adminToken}
-        onLogout={handleLogout}
-        onOpenProfile={() => navigateTo('profile')}
-      />
+      <LazyBoundary resetKey="kitchen" fallback={<PortalLoadingFallback label="Loading kitchen display..." />}>
+        <KitchenDashboard
+          user={verifiedUser}
+          token={kitchenToken || managerToken || adminToken}
+          onLogout={handleLogout}
+          onOpenProfile={() => navigateTo('profile')}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -2430,13 +2490,15 @@ export default function App() {
     }
 
     return (
-      <AccountantDashboard
-        user={verifiedUser}
-        token={accountantToken || managerToken || adminToken}
-        orders={orderHistory}
-        onLogout={handleLogout}
-        onOpenProfile={() => navigateTo('profile')}
-      />
+      <LazyBoundary resetKey="accountant" fallback={<PortalLoadingFallback label="Loading accountant dashboard..." />}>
+        <AccountantDashboard
+          user={verifiedUser}
+          token={accountantToken || managerToken || adminToken}
+          orders={orderHistory}
+          onLogout={handleLogout}
+          onOpenProfile={() => navigateTo('profile')}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -2447,14 +2509,16 @@ export default function App() {
     }
 
     return (
-      <InventoryDashboard
-        user={verifiedUser}
-        token={inventoryToken || managerToken || adminToken}
-        products={products}
-        onLogout={handleLogout}
-        onOpenProfile={() => navigateTo('profile')}
-        onProductUpdated={handleProductUpdated}
-      />
+      <LazyBoundary resetKey="inventory" fallback={<PortalLoadingFallback label="Loading inventory portal..." />}>
+        <InventoryDashboard
+          user={verifiedUser}
+          token={inventoryToken || managerToken || adminToken}
+          products={products}
+          onLogout={handleLogout}
+          onOpenProfile={() => navigateTo('profile')}
+          onProductUpdated={handleProductUpdated}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -2465,256 +2529,182 @@ export default function App() {
   }
 
   return (
-    <>
-    <div className="flex flex-col min-h-screen lg:h-screen lg:overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_410px] lg:grid-rows-[minmax(0,1fr)_auto] bg-[#F4F5F7] text-slate-800 font-sans antialiased">
-      {/* Left Column Top: NexPOS Logo + Bill Tabs + Product Catalog */}
-      <div className={`flex-1 flex flex-col min-w-0 lg:min-h-0 p-2.5 sm:p-3 gap-2.5 lg:col-start-1 lg:row-start-1 ${mobileTab === 'catalog' ? 'flex' : 'hidden lg:flex'}`}>
-        {/* Top-left NexPOS Logo on Line 1, Bill Manager Bar on Line 2 */}
-        <div className="flex flex-col gap-2 shrink-0">
-          <div className="flex items-center">
-            <button
-              type="button"
-              onClick={() => handleNavigateRail('pos')}
-              className="inline-flex items-center px-0.5 cursor-pointer focus:outline-none"
-              title="NexPOS Cashier Counter"
-            >
-              <span className="text-2xl font-black tracking-tight leading-none select-none">
-                <span className="text-slate-900">Nex</span>
-                <span className="text-orange-500">POS</span>
-              </span>
-            </button>
-          </div>
-
-          <div className="w-full min-w-0">
-            <BillManagerBar
-              openBills={openBills}
-              activeBillId={activeBillId}
-              onSwitchBill={handleSwitchBill}
-              onHoldCurrentBill={handleHoldCurrentBill}
-              onNewBill={handleNewBill}
-              onCloseBill={handleCloseBill}
-              onOpenMergeModal={() => setShowMergeModal(true)}
-            />
-          </div>
-        </div>
-
-        {/* Mobile / Tablet Segmented Tab Switcher (< lg screens) */}
-        <div className="lg:hidden shrink-0">
-          <div className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-1">
-            <button
-              type="button"
-              onClick={() => setMobileTab('catalog')}
-              className={`flex-1 h-10 rounded text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
-                mobileTab === 'catalog'
-                  ? 'bg-white text-slate-900'
-                  : 'text-slate-600 hover:text-slate-900 active:bg-slate-200'
-              }`}
-            >
-              Menu Catalog
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileTab('order')}
-              className={`flex-1 h-10 flex items-center justify-center gap-1.5 rounded text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
-                mobileTab === 'order'
-                  ? 'bg-white text-slate-900'
-                  : 'text-slate-600 hover:text-slate-900 active:bg-slate-200'
-              }`}
-            >
-              <span>Current Order</span>
-              {activeItemCount > 0 && (
-                <span className="rounded bg-orange-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
-                  {activeItemCount}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Product Catalog (Scrollable in desktop full-height workspace) */}
-        <div className="flex-1 lg:overflow-y-auto lg:min-h-0 pr-0.5">
-          <ProductCatalog
-            products={posCatalogItems}
-            cartItems={activeCartItems}
-            onAddToCart={handleAddToCart}
-            onOpenEditProduct={handleOpenEditProductFromPOS}
-            onOpenMenuManagement={handleOpenMenuManagement}
-            isLoading={isLoadingProducts}
-            loadError={catalogError}
-            onRetryLoad={() => {
-              loadBackendProducts();
-              loadBackendRecipes();
-            }}
-            cashierName={adminUser?.name || 'Cashier'}
-          />
-        </div>
-      </div>
-
-      {/* Right Column: Full-height Current Order (edge-to-edge top-to-bottom on desktop) */}
-      <div className={`w-full lg:w-auto lg:h-full lg:min-h-0 p-2.5 sm:p-3 lg:p-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 ${mobileTab === 'order' ? 'flex-1 flex flex-col' : 'hidden lg:block'}`}>
-        <OrderSummary
-          cartItems={activeCartItems}
-          onUpdateQuantity={handleUpdateQuantity}
-          onRemoveItem={handleRemoveItem}
-          onOpenEditItem={(item) => setBillItemToUpdate(item)}
-          onClearCart={handleClearCart}
-          serviceType={activeBill?.serviceType || 'Takeaway'}
-          setServiceType={(type) => updateActiveBill((b) => ({ ...b, serviceType: type }))}
-          tableNumber={activeBill?.tableNumber || ''}
-          setTableNumber={(tbl) => updateActiveBill((b) => ({ ...b, tableNumber: tbl }))}
-          tables={activeTables}
-          addingToOrder={addingToOrder}
-          onCancelAddItems={() => {
-            setAddingToOrder(null);
-            updateActiveBill((b) => ({ ...b, cartItems: [] }));
-          }}
-          onAddItemsToExistingOrder={handleAddItemsToExistingOrder}
-          onConfirmOrder={handleConfirmOrder}
-          isSubmittingOrder={isSubmittingOrder}
-          orderError={orderError}
-          onClearError={() => setOrderError(null)}
-          onBackToMenu={() => setMobileTab('catalog')}
-          onProceedToTableSelect={(draft) => {
-            setOrderError(null);
-            setPendingTableDraft(draft);
-            navigateTo('table-select');
-          }}
-          onOpenTables={() => {
-            setOrderError(null);
-            setPendingTableDraft(null);
-            navigateTo('table-select');
-          }}
-          settings={settings}
-        />
-      </div>
-
-      {/* Floating Bottom Cart Bar on Mobile (when in catalog tab with items in cart) */}
-      {mobileTab === 'catalog' && activeItemCount > 0 && (
-        <div className="sticky bottom-[60px] z-20 border-t border-slate-200 bg-white p-2 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileTab('order')}
-            className="flex w-full h-12 cursor-pointer items-center justify-between rounded-md bg-orange-500 px-4 text-white active:bg-orange-600"
-          >
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-600 text-xs font-black">
-                {activeItemCount}
-              </span>
-              <span className="text-xs font-bold">Review Current Order</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-black">₹{activeCartTotal}</span>
-              <span className="text-xs font-bold">Pay &rarr;</span>
-            </div>
-          </button>
-        </div>
-      )}
-
-      {/* Bottom Horizontal POS Navigation Bar (under catalog column on desktop, full width on mobile) */}
-      <div className="w-full shrink-0 sticky bottom-0 z-30 lg:static lg:col-start-1 lg:row-start-2">
-        <POSNavRail
-          activeView={showMenuManagementModal ? 'menu' : 'pos'}
-          onNavigate={handleNavigateRail}
-          onOpenHistory={handleOpenHistoryModal}
-          onOpenMenuManagement={handleOpenMenuManagement}
-          currentUser={verifiedUser}
-          isSuperAdminLoggedIn={!!superAdminToken}
-          superAdminUser={superAdminUser}
-          isAdminLoggedIn={!!adminToken}
-          adminUser={adminUser}
-          isManagerLoggedIn={!!managerToken}
-          managerUser={managerUser}
-          isCashierLoggedIn={!!cashierToken}
-          cashierUser={cashierUser}
-          onLogout={handleLogout}
-          onSuperAdminLogout={handleSuperAdminLogout}
-          onAdminLogout={handleAdminLogout}
-          onManagerLogout={handleManagerLogout}
-          onCashierLogout={handleCashierLogout}
-        />
-      </div>
-    </div>
+    <LazyBoundary resetKey="pos" fallback={<PortalLoadingFallback label="Loading Cashier POS..." />}>
+      <CashierPOSWorkspace
+        mobileTab={mobileTab}
+        setMobileTab={setMobileTab}
+        handleNavigateRail={handleNavigateRail}
+        openBills={openBills}
+        activeBillId={activeBillId}
+        handleSwitchBill={handleSwitchBill}
+        handleHoldCurrentBill={handleHoldCurrentBill}
+        handleNewBill={handleNewBill}
+        handleCloseBill={handleCloseBill}
+        onOpenMergeModal={() => setShowMergeModal(true)}
+        activeItemCount={activeItemCount}
+        activeCartTotal={activeCartTotal}
+        posCatalogItems={posCatalogItems}
+        activeCartItems={activeCartItems}
+        handleAddToCart={handleAddToCart}
+        handleOpenEditProductFromPOS={handleOpenEditProductFromPOS}
+        handleOpenMenuManagement={handleOpenMenuManagement}
+        isLoadingProducts={isLoadingProducts}
+        catalogError={catalogError}
+        onRetryLoad={() => {
+          loadBackendProducts();
+          loadBackendRecipes();
+        }}
+        cashierName={adminUser?.name || 'Cashier'}
+        handleUpdateQuantity={handleUpdateQuantity}
+        handleRemoveItem={handleRemoveItem}
+        onOpenEditItem={(item) => setBillItemToUpdate(item)}
+        handleClearCart={handleClearCart}
+        activeBill={activeBill}
+        updateActiveBill={updateActiveBill}
+        activeTables={activeTables}
+        addingToOrder={addingToOrder}
+        onCancelAddItems={() => {
+          setAddingToOrder(null);
+          updateActiveBill((b) => ({ ...b, cartItems: [] }));
+        }}
+        handleAddItemsToExistingOrder={handleAddItemsToExistingOrder}
+        handleConfirmOrder={handleConfirmOrder}
+        isSubmittingOrder={isSubmittingOrder}
+        orderError={orderError}
+        onClearError={() => setOrderError(null)}
+        onProceedToTableSelect={(draft) => {
+          setOrderError(null);
+          setPendingTableDraft(draft);
+          navigateTo('table-select');
+        }}
+        onOpenTables={() => {
+          setOrderError(null);
+          setPendingTableDraft(null);
+          navigateTo('table-select');
+        }}
+        settings={settings}
+        showMenuManagementModal={showMenuManagementModal}
+        handleOpenHistoryModal={handleOpenHistoryModal}
+        verifiedUser={verifiedUser}
+        superAdminToken={superAdminToken}
+        superAdminUser={superAdminUser}
+        adminToken={adminToken}
+        adminUser={adminUser}
+        managerToken={managerToken}
+        managerUser={managerUser}
+        cashierToken={cashierToken}
+        cashierUser={cashierUser}
+        handleLogout={handleLogout}
+        handleSuperAdminLogout={handleSuperAdminLogout}
+        handleAdminLogout={handleAdminLogout}
+        handleManagerLogout={handleManagerLogout}
+        handleCashierLogout={handleCashierLogout}
+      />
 
       {/* Printable KOT Modal */}
       {activeKOTOrder && (
-        <KOTModal
-          order={activeKOTOrder}
-          kotOverride={kotOverrideData}
-          settings={settings}
-          isReprint={isReprintMode}
-          autoPrint={autoPrintTrigger}
-          initialMode={kotInitialMode}
-          allowBillPrint={allowBillInModal}
-          allowKotPrint={allowKotInModal}
-          onClose={() => {
-            setActiveKOTOrder(null);
-            setKotOverrideData(null);
-            setAutoPrintTrigger(false);
-          }}
-          onNewOrder={() => {
-            setActiveKOTOrder(null);
-            setKotOverrideData(null);
-            setAutoPrintTrigger(false);
-            setOrderError(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <KOTModal
+            order={activeKOTOrder}
+            kotOverride={kotOverrideData}
+            settings={settings}
+            isReprint={isReprintMode}
+            autoPrint={autoPrintTrigger}
+            initialMode={kotInitialMode}
+            allowBillPrint={allowBillInModal}
+            allowKotPrint={allowKotInModal}
+            onClose={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+            }}
+            onNewOrder={() => {
+              setActiveKOTOrder(null);
+              setKotOverrideData(null);
+              setAutoPrintTrigger(false);
+              setOrderError(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Recent Orders / Reprint History Modal */}
       {showHistoryModal && (
-        <OrderHistoryModal
-          orders={orderHistory}
-          onSelectOrderToReprint={handleSelectOrderToReprint}
-          onClose={() => setShowHistoryModal(false)}
-        />
+        <Suspense fallback={null}>
+          <OrderHistoryModal
+            orders={orderHistory}
+            onSelectOrderToReprint={handleSelectOrderToReprint}
+            onClose={() => setShowHistoryModal(false)}
+          />
+        </Suspense>
       )}
 
       {/* Update Bill Item Modal (Directly in Current Order on Billing side) */}
-      <UpdateBillItemModal
-        isOpen={!!billItemToUpdate}
-        onClose={() => setBillItemToUpdate(null)}
-        item={billItemToUpdate}
-        onSaveItem={handleUpdateCartItem}
-        onRemoveItem={handleRemoveItem}
-      />
+      {!!billItemToUpdate && (
+        <Suspense fallback={null}>
+          <UpdateBillItemModal
+            isOpen={!!billItemToUpdate}
+            onClose={() => setBillItemToUpdate(null)}
+            item={billItemToUpdate}
+            onSaveItem={handleUpdateCartItem}
+            onRemoveItem={handleRemoveItem}
+          />
+        </Suspense>
+      )}
 
       {/* Menu Management Modal (Directly on Billing Page) */}
-      <MenuManagementModal
-        isOpen={showMenuManagementModal}
-        onClose={handleCloseMenuManagementModal}
-        products={products}
-        token={activeMenuToken}
-        onOpenAddProduct={() => setShowAddProductModal(true)}
-        onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
-        onProductUpdated={handleProductUpdatedFromPOS}
-      />
+      {showMenuManagementModal && (
+        <Suspense fallback={null}>
+          <MenuManagementModal
+            isOpen={showMenuManagementModal}
+            onClose={handleCloseMenuManagementModal}
+            products={products}
+            token={activeMenuToken}
+            onOpenAddProduct={() => setShowAddProductModal(true)}
+            onOpenEditProduct={(prod) => setProductToEditOnPOS(prod)}
+            onProductUpdated={handleProductUpdatedFromPOS}
+          />
+        </Suspense>
+      )}
 
       {/* Edit Menu Product Modal (Directly from Billing side Catalog or Menu Management) */}
-      <EditProductModal
-        isOpen={!!productToEditOnPOS}
-        onClose={handleCloseEditProductModal}
-        product={productToEditOnPOS}
-        token={activeMenuToken}
-        onProductUpdated={handleProductUpdatedFromPOS}
-      />
+      {!!productToEditOnPOS && (
+        <Suspense fallback={null}>
+          <EditProductModal
+            isOpen={!!productToEditOnPOS}
+            onClose={handleCloseEditProductModal}
+            product={productToEditOnPOS}
+            token={activeMenuToken}
+            onProductUpdated={handleProductUpdatedFromPOS}
+          />
+        </Suspense>
+      )}
 
       {/* Add New Product Modal (Directly from Menu Management) */}
-      <AddProductModal
-        isOpen={showAddProductModal}
-        onClose={handleCloseAddProductModal}
-        token={activeMenuToken}
-        onProductCreated={handleProductCreatedFromPOS}
-      />
+      {showAddProductModal && (
+        <Suspense fallback={null}>
+          <AddProductModal
+            isOpen={showAddProductModal}
+            onClose={handleCloseAddProductModal}
+            token={activeMenuToken}
+            onProductCreated={handleProductCreatedFromPOS}
+          />
+        </Suspense>
+      )}
 
       {/* Merge Open Bills Modal */}
-      <MergeBillsModal
-        isOpen={showMergeModal}
-        onClose={() => setShowMergeModal(false)}
-        openBills={openBills}
-        activeBillId={activeBillId}
-        tables={activeTables}
-        onConfirmMerge={handleMergeBills}
-      />
-    </>
+      {showMergeModal && (
+        <Suspense fallback={null}>
+          <MergeBillsModal
+            isOpen={showMergeModal}
+            onClose={() => setShowMergeModal(false)}
+            openBills={openBills}
+            activeBillId={activeBillId}
+            tables={activeTables}
+            onConfirmMerge={handleMergeBills}
+          />
+        </Suspense>
+      )}
+    </LazyBoundary>
   );
 }

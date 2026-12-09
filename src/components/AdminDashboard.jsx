@@ -1,15 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import AdminSidebar from './AdminSidebar';
 import AdminOverview from './AdminOverview';
-import MenuManagement from './MenuManagement';
-import AdminOrdersList from './AdminOrdersList';
-import InventoryManagement from './InventoryManagement';
-import AdminSettings from './AdminSettings';
-import AdminUserManagement from './AdminUserManagement';
-import AdminActivityLogs from './AdminActivityLogs';
-import AddProductModal from './AddProductModal';
-import EditProductModal from './EditProductModal';
-import ManagerTables from './manager/ManagerTables';
+import { lazyWithRetry, LazyBoundary, TabLoadingFallback } from '../utils/lazyWithRetry';
+
+const MenuManagement = lazyWithRetry(() => import('./MenuManagement'), 'admin_menu');
+const AdminOrdersList = lazyWithRetry(() => import('./AdminOrdersList'), 'admin_orders');
+const InventoryManagement = lazyWithRetry(() => import('./InventoryManagement'), 'admin_inv');
+const AdminSettings = lazyWithRetry(() => import('./AdminSettings'), 'admin_settings');
+const AdminUserManagement = lazyWithRetry(() => import('./AdminUserManagement'), 'admin_users');
+const AdminActivityLogs = lazyWithRetry(() => import('./AdminActivityLogs'), 'admin_logs');
+const AddProductModal = lazyWithRetry(() => import('./AddProductModal'), 'add_product_modal');
+const EditProductModal = lazyWithRetry(() => import('./EditProductModal'), 'edit_product_modal');
+const ManagerTables = lazyWithRetry(() => import('./manager/ManagerTables'), 'admin_tables');
 
 export default function AdminDashboard({
   adminUser,
@@ -159,77 +161,89 @@ export default function AdminDashboard({
             />
           )}
 
-          {activeTab === 'orders' && (
-            <AdminOrdersList token={token} onSelectOrderToReprint={onReprintOrder} />
-          )}
+          {activeTab !== 'overview' && (
+            <LazyBoundary resetKey={`admin_${activeTab}`} fallback={<TabLoadingFallback />}>
+              {activeTab === 'orders' && (
+                <AdminOrdersList token={token} onSelectOrderToReprint={onReprintOrder} />
+              )}
 
-          {activeTab === 'tables' && (
-            <ManagerTables token={token} />
-          )}
+              {activeTab === 'tables' && (
+                <ManagerTables token={token} />
+              )}
 
-          {activeTab === 'menu' && (
-            <MenuManagement
-              products={products}
-              token={token}
-              onOpenAddProduct={() => setIsAddModalOpen(true)}
-              onOpenEditProduct={handleOpenEdit}
-              onProductUpdated={handleProductUpdatedInternal}
-            />
-          )}
+              {activeTab === 'menu' && (
+                <MenuManagement
+                  products={products}
+                  token={token}
+                  onOpenAddProduct={() => setIsAddModalOpen(true)}
+                  onOpenEditProduct={handleOpenEdit}
+                  onProductUpdated={handleProductUpdatedInternal}
+                />
+              )}
 
-          {activeTab === 'inventory' && (
-            <InventoryManagement
-              token={token}
-              adminUser={adminUser}
-              initialFilter={inventoryInitialFilter}
-              onResetInitialFilter={() => setInventoryInitialFilter('All')}
-              onProductUpdated={handleProductUpdatedInternal}
-            />
-          )}
+              {activeTab === 'inventory' && (
+                <InventoryManagement
+                  token={token}
+                  adminUser={adminUser}
+                  initialFilter={inventoryInitialFilter}
+                  onResetInitialFilter={() => setInventoryInitialFilter('All')}
+                  onProductUpdated={handleProductUpdatedInternal}
+                />
+              )}
 
-          {activeTab === 'users' && (
-            <AdminUserManagement
-              token={token}
-              currentAdminUser={adminUser}
-            />
-          )}
+              {activeTab === 'users' && (
+                <AdminUserManagement
+                  token={token}
+                  currentAdminUser={adminUser}
+                />
+              )}
 
-          {activeTab === 'logs' && (
-            <AdminActivityLogs
-              token={token}
-            />
-          )}
+              {activeTab === 'logs' && (
+                <AdminActivityLogs
+                  token={token}
+                />
+              )}
 
-          {activeTab === 'settings' && (
-            <AdminSettings
-              token={token}
-              adminUser={adminUser}
-              onSettingsSaved={onSettingsSaved}
-            />
+              {activeTab === 'settings' && (
+                <AdminSettings
+                  token={token}
+                  adminUser={adminUser}
+                  onSettingsSaved={onSettingsSaved}
+                />
+              )}
+            </LazyBoundary>
           )}
           </main>
         </div>
       </div>
 
       {/* Add Product Modal */}
-      <AddProductModal
-        isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        token={token}
-        onProductCreated={handleProductCreatedInternal}
-      />
+      {isAddModalOpen && (
+        <Suspense fallback={null}>
+          <AddProductModal
+            isOpen={isAddModalOpen}
+            onClose={() => setIsAddModalOpen(false)}
+            token={token}
+            onProductCreated={handleProductCreatedInternal}
+          />
+        </Suspense>
+      )}
 
       {/* Edit Product Modal */}
-      <EditProductModal
-        isOpen={isEditModalOpen}
-        onClose={() => {
-          setIsEditModalOpen(false);
-          setProductToEdit(null);
-        }}
-        product={productToEdit}
-        token={token}
-        onProductUpdated={handleProductUpdatedInternal}
-      />
+      {isEditModalOpen && (
+        <Suspense fallback={null}>
+          <EditProductModal
+            isOpen={isEditModalOpen}
+            onClose={() => {
+              setIsEditModalOpen(false);
+              setProductToEdit(null);
+            }}
+            product={productToEdit}
+            token={token}
+            onProductUpdated={handleProductUpdatedInternal}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

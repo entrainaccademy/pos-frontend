@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import PurchaseOrdersView from './PurchaseOrdersView';
+import { lazyWithRetry, LazyBoundary, TabLoadingFallback } from '../../utils/lazyWithRetry';
+const PurchaseOrdersView = lazyWithRetry(() => import('./PurchaseOrdersView'), 'mgr_po');
 import {
   fetchInventory,
   fetchPurchases,
@@ -890,14 +891,16 @@ export default function ManagerInventory({
       {/* 2. VIEW 1: PURCHASE ORDERS (/purchase-orders)                 */}
       {/* ============================================================= */}
       {currentView === 'po' && (
-        <PurchaseOrdersView
-          token={token}
-          purchases={purchases}
-          suppliersList={suppliersList}
-          inventoryList={inventoryList}
-          onRefresh={loadData}
-          showToast={showToast}
-        />
+        <LazyBoundary resetKey="mgr_po" fallback={<TabLoadingFallback />}>
+          <PurchaseOrdersView
+            token={token}
+            purchases={purchases}
+            suppliersList={suppliersList}
+            inventoryList={inventoryList}
+            onRefresh={loadData}
+            showToast={showToast}
+          />
+        </LazyBoundary>
       )}
 
       {/* ============================================================= */}

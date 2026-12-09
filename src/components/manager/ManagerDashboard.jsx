@@ -1,25 +1,32 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Dashboard from '../dashboard/Dashboard';
 import AiInsightsComingSoon from '../dashboard/AiInsightsComingSoon';
-import ManagerReports from './ManagerReports';
-import ManagerStaff from './ManagerStaff';
-import ManagerInventory from './ManagerInventory';
-import ManagerExpenses from './ManagerExpenses';
-import ManagerShifts from './ManagerShifts';
-import ManagerNotifications from './ManagerNotifications';
-import ManagerSettings from './ManagerSettings';
-import ManagerOrders from './ManagerOrders';
-import ManagerTables from './ManagerTables';
-import ManagerCustomers from './ManagerCustomers';
-import MenuManagement from '../MenuManagement';
-import ItemsManager from '../items/ItemsManager';
-import AdminUserManagement from '../AdminUserManagement';
-import MyProfilePage from '../account/MyProfilePage';
-import SettingsPage from '../account/SettingsPage';
-import BillingPage from '../account/BillingPage';
-import HelpCenterPage from '../account/HelpCenterPage';
-import SupportPage from '../account/SupportPage';
 import { fetchManagerStats } from '../../services/api';
+import {
+  SOCKET_EVENTS,
+  subscribeRealtimeEvents,
+  onRealtimeReconnect,
+  isRealtimeConnected,
+} from '../../services/realtime';
+import { lazyWithRetry, LazyBoundary, TabLoadingFallback } from '../../utils/lazyWithRetry';
+
+const ManagerReports = lazyWithRetry(() => import('./ManagerReports'), 'mgr_reports');
+const ManagerStaff = lazyWithRetry(() => import('./ManagerStaff'), 'mgr_staff');
+const ManagerInventory = lazyWithRetry(() => import('./ManagerInventory'), 'mgr_inventory');
+const ManagerExpenses = lazyWithRetry(() => import('./ManagerExpenses'), 'mgr_expenses');
+const ManagerShifts = lazyWithRetry(() => import('./ManagerShifts'), 'mgr_shifts');
+const ManagerNotifications = lazyWithRetry(() => import('./ManagerNotifications'), 'mgr_notif');
+const ManagerSettings = lazyWithRetry(() => import('./ManagerSettings'), 'mgr_settings');
+const ManagerOrders = lazyWithRetry(() => import('./ManagerOrders'), 'mgr_orders');
+const ManagerTables = lazyWithRetry(() => import('./ManagerTables'), 'mgr_tables');
+const ManagerCustomers = lazyWithRetry(() => import('./ManagerCustomers'), 'mgr_customers');
+const ItemsManager = lazyWithRetry(() => import('../items/ItemsManager'), 'mgr_items');
+const AdminUserManagement = lazyWithRetry(() => import('../AdminUserManagement'), 'mgr_users');
+const MyProfilePage = lazyWithRetry(() => import('../account/MyProfilePage'), 'profile_page');
+const SettingsPage = lazyWithRetry(() => import('../account/SettingsPage'), 'acct_settings');
+const BillingPage = lazyWithRetry(() => import('../account/BillingPage'), 'acct_billing');
+const HelpCenterPage = lazyWithRetry(() => import('../account/HelpCenterPage'), 'acct_help');
+const SupportPage = lazyWithRetry(() => import('../account/SupportPage'), 'acct_support');
 
 // Account & Management Route Maps
 export const ACCOUNT_ROUTES = {
@@ -456,143 +463,147 @@ export default function ManagerDashboard({
             })}
           </div>
 
-          <ItemsManager
-            products={products}
-            token={token}
-            activeTab={activeTab}
-            onNavigateTab={handleNavigateTab}
-            onProductCreated={onProductCreated}
-            onProductUpdated={onProductUpdated}
-            onRecipesChanged={onRecipesChanged}
-            userName={managerUser?.name || 'Kasim'}
-          />
+          <LazyBoundary resetKey="mgr_items" fallback={<TabLoadingFallback />}>
+            <ItemsManager
+              products={products}
+              token={token}
+              activeTab={activeTab}
+              onNavigateTab={handleNavigateTab}
+              onProductCreated={onProductCreated}
+              onProductUpdated={onProductUpdated}
+              onRecipesChanged={onRecipesChanged}
+              userName={managerUser?.name || 'Kasim'}
+            />
+          </LazyBoundary>
         </div>
       )}
 
-      {/* 3. ORDERS */}
-      {activeTab === 'orders' && (
-        <ManagerOrders
-          token={token}
-          onSelectOrderToReprint={onReprintOrder}
-        />
-      )}
+      <LazyBoundary resetKey={`mgr_${activeTab}`} fallback={<TabLoadingFallback />}>
+        {/* 3. ORDERS */}
+        {activeTab === 'orders' && (
+          <ManagerOrders
+            token={token}
+            onSelectOrderToReprint={onReprintOrder}
+          />
+        )}
 
-      {/* 4. TABLES */}
-      {activeTab === 'tables' && (
-        <ManagerTables
-          token={token}
-          onSwitchToPOS={onSwitchToPOS}
-        />
-      )}
+        {/* 4. TABLES */}
+        {activeTab === 'tables' && (
+          <ManagerTables
+            token={token}
+            onSwitchToPOS={onSwitchToPOS}
+          />
+        )}
 
-      {/* 5. CUSTOMERS */}
-      {activeTab === 'customers' && (
-        <ManagerCustomers
-          token={token}
-        />
-      )}
+        {/* 5. CUSTOMERS */}
+        {activeTab === 'customers' && (
+          <ManagerCustomers
+            token={token}
+          />
+        )}
 
-      {/* 6. USERS & ROLES */}
-      {isUsersTab && (
-        <AdminUserManagement
-          token={effectiveToken}
-          currentAdminUser={managerUser}
-          subTab={activeTab === 'users_roles' ? 'roles' : 'users'}
-          onChangeSubTab={(t) => setActiveTab(t === 'roles' ? 'users_roles' : 'users_list')}
-        />
-      )}
+        {/* 6. USERS & ROLES */}
+        {isUsersTab && (
+          <AdminUserManagement
+            token={effectiveToken}
+            currentAdminUser={managerUser}
+            subTab={activeTab === 'users_roles' ? 'roles' : 'users'}
+            onChangeSubTab={(t) => setActiveTab(t === 'roles' ? 'users_roles' : 'users_list')}
+          />
+        )}
 
-      {/* 7. STAFF & ATTENDANCE */}
-      {(activeTab === 'staff' || activeTab.startsWith('staff_')) && (
-        <ManagerStaff
-          token={effectiveToken}
-          subTab={
-            activeTab === 'staff_attendance'
-              ? 'attendance'
-              : activeTab === 'staff_list'
-                ? 'list'
-                : (subTab || 'list')
-          }
-        />
-      )}
+        {/* 7. STAFF & ATTENDANCE */}
+        {(activeTab === 'staff' || activeTab.startsWith('staff_')) && (
+          <ManagerStaff
+            token={effectiveToken}
+            subTab={
+              activeTab === 'staff_attendance'
+                ? 'attendance'
+                : activeTab === 'staff_list'
+                  ? 'list'
+                  : (subTab || 'list')
+            }
+          />
+        )}
 
-      {/* 8. INVENTORY (With all 8 submenus / separate routes) */}
-      {isInventoryTab && (
-        <ManagerInventory
-          token={token}
-          activeTab={activeTab}
-          onNavigateTab={handleNavigateTab}
-          products={products}
-          onProductUpdated={onProductUpdated}
-        />
-      )}
+        {/* 8. INVENTORY (With all 8 submenus / separate routes) */}
+        {isInventoryTab && (
+          <ManagerInventory
+            token={token}
+            activeTab={activeTab}
+            onNavigateTab={handleNavigateTab}
+            products={products}
+            onProductUpdated={onProductUpdated}
+          />
+        )}
 
-      {/* 9. EXPENSES */}
-      {activeTab === 'expenses' && (
-        <ManagerExpenses token={token} />
-      )}
+        {/* 9. EXPENSES */}
+        {activeTab === 'expenses' && (
+          <ManagerExpenses token={token} />
+        )}
 
-      {/* 10. REPORTS */}
-      {activeTab === 'reports' && (
-        <ManagerReports token={token} />
-      )}
+        {/* 10. REPORTS */}
+        {activeTab === 'reports' && (
+          <ManagerReports token={token} />
+        )}
 
-      {/* 10B. AI INSIGHTS - COMING SOON */}
-      {activeTab === 'ai_insights' && (
-        <AiInsightsComingSoon
-          onBackToDashboard={() => handleNavigateTab('overview', null, '/dashboard')}
-        />
-      )}
+        {/* 10B. AI INSIGHTS - COMING SOON */}
+        {activeTab === 'ai_insights' && (
+          <AiInsightsComingSoon
+            onBackToDashboard={() => handleNavigateTab('overview', null, '/dashboard')}
+          />
+        )}
 
-      {/* 11. MY PROFILE */}
-      {activeTab === 'profile' && (
-        <MyProfilePage
-          token={effectiveToken}
-          currentUser={managerUser}
-          onLogout={onLogout}
-        />
-      )}
+        {/* 11. MY PROFILE */}
+        {activeTab === 'profile' && (
+          <MyProfilePage
+            token={effectiveToken}
+            currentUser={managerUser}
+            onLogout={onLogout}
+          />
+        )}
 
-      {/* 12. SETTINGS */}
-      {activeTab === 'settings' && (
-        <SettingsPage
-          token={effectiveToken}
-          user={managerUser}
-          onSettingsSaved={onSettingsSaved}
-        />
-      )}
+        {/* 12. SETTINGS */}
+        {activeTab === 'settings' && (
+          <SettingsPage
+            token={effectiveToken}
+            user={managerUser}
+            onSettingsSaved={onSettingsSaved}
+          />
+        )}
 
-      {/* 13. BILLING & SUBSCRIPTION */}
-      {activeTab === 'billing' && (
-        <BillingPage
-          token={effectiveToken}
-        />
-      )}
+        {/* 13. BILLING & SUBSCRIPTION */}
+        {activeTab === 'billing' && (
+          <BillingPage
+            token={effectiveToken}
+          />
+        )}
 
-      {/* 14. HELP CENTER */}
-      {activeTab === 'help' && (
-        <HelpCenterPage
-          onNavigate={handleNavigateTab}
-        />
-      )}
+        {/* 14. HELP CENTER */}
+        {activeTab === 'help' && (
+          <HelpCenterPage
+            onNavigate={handleNavigateTab}
+          />
+        )}
 
-      {/* 15. CONTACT SUPPORT */}
-      {activeTab === 'support' && (
-        <SupportPage
-          token={effectiveToken}
-          user={managerUser}
-        />
-      )}
+        {/* 15. CONTACT SUPPORT */}
+        {activeTab === 'support' && (
+          <SupportPage
+            token={effectiveToken}
+            user={managerUser}
+          />
+        )}
 
-      {/* NOTIFICATIONS TAB */}
-      {activeTab === 'notifications' && (
-        <ManagerNotifications token={token} />
-      )}
+        {/* NOTIFICATIONS TAB */}
+        {activeTab === 'notifications' && (
+          <ManagerNotifications token={token} />
+        )}
 
-      {/* SHIFTS TAB */}
-      {activeTab === 'shifts' && (
-        <ManagerShifts token={token} />
-      )}
+        {/* SHIFTS TAB */}
+        {activeTab === 'shifts' && (
+          <ManagerShifts token={token} />
+        )}
+      </LazyBoundary>
     </Dashboard>
   );
 }

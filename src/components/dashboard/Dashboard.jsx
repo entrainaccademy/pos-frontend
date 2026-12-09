@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import LithosTopNav from '../navigation/LithosTopNav';
-import KeyboardShortcutsModal from '../navigation/KeyboardShortcutsModal';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const KeyboardShortcutsModal = lazyWithRetry(() => import('../navigation/KeyboardShortcutsModal'), 'kb_shortcuts');
 
 /**
  * Dashboard
@@ -1167,10 +1169,14 @@ export default function Dashboard({
       {/* ============================================================== */}
       {/* 6. SHORTCUTS & UTILITY MODALS                                  */}
       {/* ============================================================== */}
-      <KeyboardShortcutsModal
-        isOpen={showShortcutsModal}
-        onClose={() => setShowShortcutsModal(false)}
-      />
+      {showShortcutsModal && (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal
+            isOpen={showShortcutsModal}
+            onClose={() => setShowShortcutsModal(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Search Modal */}
       {showSearchModal && (

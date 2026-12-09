@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import ProductCatalog from './ProductCatalog';
 import OrderSummary from './OrderSummary';
-import UpdateBillItemModal from './UpdateBillItemModal';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+
+const UpdateBillItemModal = lazyWithRetry(() => import('./UpdateBillItemModal'), 'update_bill_item_modal');
 import {
   fetchProducts,
   fetchRecipes,
@@ -1199,13 +1201,17 @@ export default function WaiterDashboard({
       </div>
 
       {/* Item Quantity & Kitchen Note Edit Modal (Reused directly from Cashier POS) */}
-      <UpdateBillItemModal
-        isOpen={!!billItemToUpdate}
-        onClose={() => setBillItemToUpdate(null)}
-        item={billItemToUpdate}
-        onSaveItem={handleSaveModalItem}
-        onRemoveItem={handleRemoveItem}
-      />
+      {!!billItemToUpdate && (
+        <Suspense fallback={null}>
+          <UpdateBillItemModal
+            isOpen={!!billItemToUpdate}
+            onClose={() => setBillItemToUpdate(null)}
+            item={billItemToUpdate}
+            onSaveItem={handleSaveModalItem}
+            onRemoveItem={handleRemoveItem}
+          />
+        </Suspense>
+      )}
     </>
   );
 }
