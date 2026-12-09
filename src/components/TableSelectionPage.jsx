@@ -12,9 +12,13 @@ import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../services/realtime';
-import { applyOrderEventToTablesList, applyTableRealtimeEvent } from '../utils/realtimeSync';
+import {
+  applyOrderEventToTablesList,
+  applyTableRealtimeEvent,
+  createConnectionAwareSyncController,
+} from '../utils/realtimeSync';
 
 const TABLE_STATUS_COLORS = {
   Available: {
@@ -207,21 +211,20 @@ export default function TableSelectionPage({
       ],
       handleOrderSocket
     );
-    const unsubReconnect = onRealtimeReconnect(() => loadActiveTables());
-
-    // Fallback safety sync only if Socket.IO disconnects
-    const disconnectPoll = setInterval(() => {
-      if (!isRealtimeConnected()) {
-        loadActiveTables();
-      }
-    }, 15000);
+    const syncController = createConnectionAwareSyncController({
+      syncFn: loadActiveTables,
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 120000,
+      sleepThresholdMs: 30000,
+    });
 
     return () => {
       if (syncTimer) clearTimeout(syncTimer);
       unsubTables();
       unsubOrders();
-      unsubReconnect();
-      clearInterval(disconnectPoll);
+      syncController.destroy();
     };
   }, [loadActiveTables]);
 

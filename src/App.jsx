@@ -20,13 +20,14 @@ import {
   disconnectRealtime,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from './services/realtime';
 import {
   upsertRealtimeOrder,
   applyOrderEventToTablesList,
   applyTableRealtimeEvent,
   applyMenuRealtimePatch,
+  createConnectionAwareSyncController,
 } from './utils/realtimeSync';
 import './App.css';
 
@@ -1023,7 +1024,6 @@ export default function App() {
     let productSyncTimer = null;
     let recipeSyncTimer = null;
     let orderSyncTimer = null;
-    let lastVisibilitySyncAt = 0;
 
     const scheduleTableSync = () => {
       if (tableSyncTimer) return;
@@ -1107,16 +1107,6 @@ export default function App() {
       }
     };
 
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      // Skip redundant HTTP refetches while Socket.IO is actively connected
-      if (isRealtimeConnected()) return;
-      const now = Date.now();
-      if (now - lastVisibilitySyncAt < 1500) return;
-      lastVisibilitySyncAt = now;
-      handleReconnectSync();
-    };
-
     const unsubOrderKot = subscribeRealtimeEvents(
       [
         SOCKET_EVENTS.ORDER_CREATED,
@@ -1145,11 +1135,17 @@ export default function App() {
       ],
       handleMenuEvent
     );
-    const unsubReconnect = onRealtimeReconnect(handleReconnectSync);
+    // Reconciles on reconnect / online / wake-from-sleep; polls only while Socket.IO is unhealthy
+    const syncController = createConnectionAwareSyncController({
+      syncFn: handleReconnectSync,
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     window.addEventListener('laban_recipes_updated', scheduleRecipeSync);
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
     return () => {
       if (tableSyncTimer) clearTimeout(tableSyncTimer);
       if (productSyncTimer) clearTimeout(productSyncTimer);
@@ -1158,10 +1154,8 @@ export default function App() {
       unsubOrderKot();
       unsubTables();
       unsubMenu();
-      unsubReconnect();
+      syncController.destroy();
       window.removeEventListener('laban_recipes_updated', scheduleRecipeSync);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
   }, [verifiedUser, activePortalToken, viewMode, loadBackendProducts, loadSavedOrders, loadActiveTables]);
 
@@ -1518,8 +1512,11 @@ export default function App() {
     setActiveBillId(targetBillId);
   };
 
-  // Cart operations on Active Bill
-  const handleAddToCart = (product) => {
+  // Cart operations on Active Bill (stable identities so memoized POS children skip unrelated renders)
+  const activeBillRef = useRef(activeBill);
+  activeBillRef.current = activeBill;
+
+  const handleAddToCart = useCallback((product) => {
     // Do not allow adding parent Variants item directly without picking a variant
     if (
       product.itemType === 'variants' &&
@@ -1534,7 +1531,7 @@ export default function App() {
     const trackItemStock = product.trackStock !== false && !product.isRecipe;
     const availableStock = product.stockQuantity !== undefined ? Number(product.stockQuantity) : Infinity;
 
-    const currentCartItem = (activeBill?.cartItems || []).find((it) => (it.id || it._id) === lineKey);
+    const currentCartItem = (activeBillRef.current?.cartItems || []).find((it) => (it.id || it._id) === lineKey);
     const nextQty = (currentCartItem?.quantity || 0) + 1;
     if (trackItemStock && nextQty > availableStock) {
       setOrderError(
@@ -1558,14 +1555,21 @@ export default function App() {
       }
       return { ...bill, cartItems: updatedCart };
     });
-  };
+  }, [updateActiveBill]);
 
-  const handleUpdateQuantity = (id, newQty) => {
+  const handleRemoveItem = useCallback((id) => {
+    updateActiveBill((bill) => ({
+      ...bill,
+      cartItems: bill.cartItems.filter((item) => item.id !== id),
+    }));
+  }, [updateActiveBill]);
+
+  const handleUpdateQuantity = useCallback((id, newQty) => {
     if (newQty <= 0) {
       handleRemoveItem(id);
       return;
     }
-    const targetItem = (activeBill?.cartItems || []).find((it) => (it.id || it._id) === id);
+    const targetItem = (activeBillRef.current?.cartItems || []).find((it) => (it.id || it._id) === id);
     if (
       targetItem &&
       targetItem.trackStock !== false &&
@@ -1587,22 +1591,15 @@ export default function App() {
           : item
       ),
     }));
-  };
+  }, [updateActiveBill, handleRemoveItem]);
 
-  const handleRemoveItem = (id) => {
-    updateActiveBill((bill) => ({
-      ...bill,
-      cartItems: bill.cartItems.filter((item) => item.id !== id),
-    }));
-  };
-
-  const handleClearCart = () => {
-    if ((activeBill?.cartItems || []).length === 0) return;
+  const handleClearCart = useCallback(() => {
+    if ((activeBillRef.current?.cartItems || []).length === 0) return;
     if (window.confirm('Clear all items from this order?')) {
       updateActiveBill((bill) => ({ ...bill, cartItems: [] }));
       setOrderError(null);
     }
-  };
+  }, [updateActiveBill]);
 
   // Updation for an item already in the current bill (quantity, custom price, instructions)
   const handleUpdateCartItem = (updatedItem) => {

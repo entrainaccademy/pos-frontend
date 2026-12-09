@@ -261,6 +261,8 @@ export function applyMenuRealtimePatch(prevList = [], payload, expectedType) {
  * - Skips redundant 15s & 60s polls while Socket.IO is healthy (`realtime:ready` confirmed).
  * - Polls every `disconnectedPollMs` (15s) when disconnected or unsynchronized.
  * - Reconciles once on reconnect, browser `online`, or sleep/background resume (> `sleepThresholdMs`).
+ * - On `online` while the socket is unhealthy, defers to the reconnect sync (authoritative: the server joins the
+ *   tenant room before the client sees `connect`) and only falls back after `onlineReconnectGraceMs`.
  * - Deduplicates rapid focus/visibility events and prevents overlapping in-flight requests.
  */
 export function createConnectionAwareSyncController({
@@ -271,11 +273,13 @@ export function createConnectionAwareSyncController({
   healthyReconcileMs = 300000,
   sleepThresholdMs = 30000,
   minCooldownMs = 1500,
+  onlineReconnectGraceMs = 3000,
 } = {}) {
   let inFlight = false;
   let lastRunAt = Date.now();
   let hiddenAt = 0;
   let disposed = false;
+  let onlineFallbackTimer = null;
 
   const runSync = async ({ force = false } = {}) => {
     if (disposed || typeof syncFn !== 'function') return false;
@@ -288,6 +292,9 @@ export function createConnectionAwareSyncController({
     try {
       await syncFn();
       return true;
+    } catch (err) {
+      console.warn('Realtime sync failed:', err?.message || err);
+      return false;
     } finally {
       inFlight = false;
     }
@@ -320,12 +327,27 @@ export function createConnectionAwareSyncController({
   };
 
   const handleOnline = () => {
-    runSync({ force: true });
+    const healthy = typeof isHealthyFn === 'function' ? isHealthyFn() : false;
+    if (healthy || typeof onReconnectSubscribe !== 'function') {
+      // A socket that looks healthy may be silently dead and never "reconnect": sync now.
+      runSync({ force: true });
+      return;
+    }
+    // Socket is down: its reconnect sync will follow. Fall back only if reconnection is slow.
+    const onlineAt = Date.now();
+    clearTimeout(onlineFallbackTimer);
+    onlineFallbackTimer = setTimeout(() => {
+      // Skip if the reconnect sync or a poll tick already reconciled since the network returned
+      if (lastRunAt < onlineAt) runSync({ force: true });
+    }, onlineReconnectGraceMs);
   };
 
   const unsubReconnect =
     typeof onReconnectSubscribe === 'function'
-      ? onReconnectSubscribe(() => runSync({ force: true }))
+      ? onReconnectSubscribe(() => {
+          clearTimeout(onlineFallbackTimer);
+          runSync({ force: true });
+        })
       : () => {};
 
   if (typeof window !== 'undefined') {
@@ -353,6 +375,7 @@ export function createConnectionAwareSyncController({
     destroy: () => {
       disposed = true;
       clearInterval(timer);
+      clearTimeout(onlineFallbackTimer);
       unsubReconnect();
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);

@@ -79,7 +79,6 @@ export default function AdminOrdersList({ token, onSelectOrderToReprint }) {
 
   // Real-time synchronization (incremental Socket.IO updates + preserved fallback polling)
   useEffect(() => {
-    let lastTabSyncAt = 0;
     const triggerLoad = () => loadOrdersRef.current?.();
 
     const handleSocketOrder = (payload) => {

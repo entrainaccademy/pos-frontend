@@ -4,9 +4,9 @@ import {
   SOCKET_EVENTS,
   subscribeRealtimeEvents,
   onRealtimeReconnect,
-  isRealtimeConnected,
+  isRealtimeHealthy,
 } from '../services/realtime';
-import { upsertRealtimeOrder } from '../utils/realtimeSync';
+import { upsertRealtimeOrder, createConnectionAwareSyncController } from '../utils/realtimeSync';
 import { formatKolkataDateTime } from '../utils/dateUtils';
 import AdminOrderDetailsModal from './AdminOrderDetailsModal';
 
@@ -45,7 +45,6 @@ export default function RefundsPage({
   }, [loadOrders]);
 
   useEffect(() => {
-    let lastTabSyncAt = 0;
     const handleSync = () => loadOrders();
     const handleSocketRefundEvent = (payload) => {
       const ord = payload?.order || (payload?.orderId || payload?._id ? payload : null);
@@ -61,30 +60,24 @@ export default function RefundsPage({
       }
       loadOrders();
     };
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (isRealtimeConnected()) return;
-      const now = Date.now();
-      if (now - lastTabSyncAt < 1500) return;
-      lastTabSyncAt = now;
-      loadOrders();
-    };
-
     const unsubEvents = subscribeRealtimeEvents(
       [SOCKET_EVENTS.ORDER_UPDATED, SOCKET_EVENTS.ORDER_CANCELLED],
       handleSocketRefundEvent
     );
-    const unsubReconnect = onRealtimeReconnect(handleSync);
+    const syncController = createConnectionAwareSyncController({
+      syncFn: loadOrders,
+      isHealthyFn: isRealtimeHealthy,
+      onReconnectSubscribe: onRealtimeReconnect,
+      disconnectedPollMs: 15000,
+      healthyReconcileMs: 300000,
+      sleepThresholdMs: 30000,
+    });
 
     window.addEventListener('laban_order_updated', handleSync);
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
     return () => {
       unsubEvents();
-      unsubReconnect();
+      syncController.destroy();
       window.removeEventListener('laban_order_updated', handleSync);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
     };
   }, [loadOrders]);
 

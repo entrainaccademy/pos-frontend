@@ -398,7 +398,6 @@ export default function WaiterDashboard({
   // Real-time Socket.IO incremental sync + preserved fallback polling when disconnected
   useEffect(() => {
     let syncTimer = null;
-    let lastTabSyncAt = 0;
 
     const scheduleFullSync = () => {
       if (syncTimer) return;
@@ -471,7 +470,7 @@ export default function WaiterDashboard({
       isHealthyFn: isRealtimeHealthy,
       onReconnectSubscribe: onRealtimeReconnect,
       disconnectedPollMs: 15000,
-      healthyReconcileMs: 300000,
+      healthyReconcileMs: 120000,
       sleepThresholdMs: 30000,
     });
 

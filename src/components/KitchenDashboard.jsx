@@ -159,19 +159,20 @@ export default function KitchenDashboard({ user, token, onLogout, onOpenProfile,
     );
 
     const syncController = createConnectionAwareSyncController({
-      syncFn: () => {
-        setTicketStatuses({});
-        return loadKitchenOrders();
-      },
+      syncFn: loadKitchenOrders,
       isHealthyFn: isRealtimeHealthy,
       onReconnectSubscribe: onRealtimeReconnect,
       disconnectedPollMs: 15000,
-      healthyReconcileMs: 300000,
+      healthyReconcileMs: 120000,
       sleepThresholdMs: 30000,
     });
 
+    // Optimistic ticket overrides are discarded only after a reconnect (polls keep them)
+    const unsubReconnectReset = onRealtimeReconnect(() => setTicketStatuses({}));
+
     return () => {
       unsubEvents();
+      unsubReconnectReset();
       syncController.destroy();
     };
   }, [loadKitchenOrders]);

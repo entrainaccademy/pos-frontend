@@ -294,7 +294,6 @@ export default function ManagerDashboard({
   // Real-time synchronization when overview/dashboard is active:
   useEffect(() => {
     let syncTimer = null;
-    let lastTabSyncAt = 0;
     const isOverviewActive = () =>
       activeTabRef.current === 'overview' || activeTabRef.current === 'dashboard';
 
@@ -315,15 +314,6 @@ export default function ManagerDashboard({
       if (e.key === 'laban_last_order_timestamp' && isOverviewActive()) {
         loadStats();
       }
-    };
-
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (!isOverviewActive() || isRealtimeConnected()) return;
-      const now = Date.now();
-      if (now - lastTabSyncAt < 1500) return;
-      lastTabSyncAt = now;
-      loadStats();
     };
 
     const unsubEvents = subscribeRealtimeEvents(
