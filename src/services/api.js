@@ -80,37 +80,23 @@ export async function fetchCurrentAuthUser(token) {
  * Counter Manager Quick 4-Digit PIN Login
  */
 export async function verifyManagerPin(pin) {
-  try {
-    const response = await fetch(`${API_BASE_URL}/auth/pin-login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ pin: String(pin).trim() }),
-    });
+  // Manager PIN unlock is temporarily disabled server-side (HTTP 503 PIN_LOGIN_DISABLED). There is deliberately
+  // no client-side fallback: a failed or rejected PIN request must never produce credentials.
+  const response = await fetch(`${API_BASE_URL}/auth/pin-login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ pin: String(pin).trim() }),
+  });
 
-    const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || 'Incorrect PIN. Default PIN is 1234.');
-    }
-
-    return data;
-  } catch (err) {
-    // If backend network is waking up or in offline demo mode, allow fallback default PIN 1234
-    if (String(pin).trim() === '1234') {
-      return {
-        success: true,
-        token: 'local_counter_manager_1234',
-        admin: {
-          email: 'counter@nexpos.pos',
-          role: 'admin',
-          name: 'Counter Manager',
-        },
-      };
-    }
-    throw err;
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || 'Manager PIN unlock is temporarily disabled. Please sign in with your email and password.');
   }
+
+  return data;
 }
 
 /**

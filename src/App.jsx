@@ -1620,9 +1620,9 @@ export default function App() {
     setBillItemToUpdate(null);
   };
 
-  // Active menu token: Super Admin, Logged-in Manager, Cashier, or local counter token
+  // Active menu token: the signed-in Admin, Manager, Cashier or Super Admin session (null when signed out)
   const activeMenuToken =
-    adminToken || managerToken || cashierToken || superAdminToken || 'local_counter_manager_1234';
+    adminToken || managerToken || cashierToken || superAdminToken || null;
 
   // Updation for a menu item directly from the billing side catalog (Direct edit without number lock)
   const handleOpenEditProductFromPOS = (product) => {

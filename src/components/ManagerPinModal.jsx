@@ -1,6 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { verifyManagerPin } from '../services/api';
 
+// Manager PIN unlock is temporarily disabled (security hardening, Step 8.4.2). The per-staff PIN redesign
+// (Step 8.5) re-enables it. While false the modal only explains this and offers the email/password login.
+const PIN_UNLOCK_ENABLED = false;
+
 export default function ManagerPinModal({
   isOpen,
   onClose,
@@ -39,6 +43,7 @@ export default function ManagerPinModal({
   };
 
   const handleSubmit = useCallback(async (pinToSubmit = pin) => {
+    if (!PIN_UNLOCK_ENABLED) return;
     if (pinToSubmit.length !== 4) {
       setError('Please enter a 4-digit PIN.');
       return;
@@ -53,7 +58,7 @@ export default function ManagerPinModal({
         onPinVerified(data.token, data.admin || { role: 'admin', name: 'Counter Manager' });
       }
     } catch (err) {
-      setError(err.message || 'Incorrect PIN. Default is 1234.');
+      setError(err.message || 'Incorrect PIN.');
       setPin('');
     } finally {
       setIsVerifying(false);
@@ -72,6 +77,7 @@ export default function ManagerPinModal({
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
+      if (!PIN_UNLOCK_ENABLED && e.key !== 'Escape') return;
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         handleDigitClick(e.key);
@@ -111,7 +117,7 @@ export default function ManagerPinModal({
               Manager Verification
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Enter 4-digit PIN to {actionLabel}
+              {PIN_UNLOCK_ENABLED ? `Enter 4-digit PIN to ${actionLabel}` : 'PIN unlock is temporarily unavailable'}
             </p>
           </div>
           <button
@@ -124,6 +130,17 @@ export default function ManagerPinModal({
           </button>
         </div>
 
+        {!PIN_UNLOCK_ENABLED && (
+          <div
+            className="my-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-center text-xs font-medium text-amber-800"
+            role="alert"
+            data-testid="pin-unlock-disabled"
+          >
+            Manager PIN unlock is temporarily disabled. Please sign in with your email and password to {actionLabel.toLowerCase()}.
+          </div>
+        )}
+
+        {PIN_UNLOCK_ENABLED && (<>
         {/* PIN Dots Display */}
         <div className="my-4 flex flex-col items-center gap-2.5">
           <div className="flex items-center justify-center gap-2.5">
@@ -143,11 +160,6 @@ export default function ManagerPinModal({
               );
             })}
           </div>
-
-          {/* Quick PIN Info Badge */}
-          <p className="text-[11px] text-slate-500">
-            Default PIN: <strong className="text-slate-700">1234</strong>
-          </p>
 
           {/* Error Message */}
           {error && (
@@ -211,6 +223,8 @@ export default function ManagerPinModal({
             Unlock
           </button>
         </div>
+
+        </>)}
 
         {/* Alternative: Admin Email & Password login */}
         <div className="mt-4 border-t border-slate-100 pt-3 text-center">

@@ -154,23 +154,16 @@ export default function ManagerDashboard({
         localStorage.getItem('laban_admin_token') ||
         localStorage.getItem('laban_cashier_token')
       : null) ||
-    'local_counter_manager_1234';
+    null;
 
   const loadStats = useCallback(async () => {
     setIsLoadingStats(true);
     setStatsError(null);
     try {
-      let data = null;
-      try {
-        data = await fetchManagerStats(effectiveToken);
-      } catch (innerErr) {
-        // Fallback retry with default manager token if effectiveToken had auth troubles
-        if (effectiveToken !== 'local_counter_manager_1234') {
-          data = await fetchManagerStats('local_counter_manager_1234');
-        } else {
-          throw innerErr;
-        }
+      if (!effectiveToken) {
+        throw new Error('Please sign in to view manager statistics.');
       }
+      const data = await fetchManagerStats(effectiveToken);
       if (data) {
         setStats(data);
       }
