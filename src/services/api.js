@@ -362,14 +362,8 @@ export async function fetchOrderByNumber(orderNumber, token = null) {
  * Fetch inventory items with stock health indicators and summary counts
  */
 export async function fetchInventory(token = null) {
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_superadmin_token')
-      : null);
+  // Inventory is internal data: always sent with the signed-in user's token (shared resolver covers every portal)
+  const effectiveToken = resolvePosToken(token);
 
   const headers = {};
   if (effectiveToken) {
@@ -428,17 +422,8 @@ export async function adjustProductStock(id, adjustmentPayload, token) {
  * Fetch business, billing, tax and printing settings
  */
 export async function fetchSettings(token = null) {
-  let authToken = token;
-  if (!authToken && typeof window !== 'undefined') {
-    try {
-      authToken =
-        localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_superadmin_token') ||
-        null;
-    } catch {}
-  }
+  // Settings are internal: always sent with the signed-in user's token (shared resolver covers every portal)
+  const authToken = resolvePosToken(token);
   const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
   const response = await fetch(`${API_BASE_URL}/settings`, { headers });
   if (!response.ok) {
