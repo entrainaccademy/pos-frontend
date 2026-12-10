@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { resolveActiveToken } from '../services/authSessions.js';
 import { fetchSettings, updateSettings } from '../services/api';
 
 export default function AdminSettings({
@@ -36,11 +37,7 @@ export default function AdminSettings({
   // Simulator sample price
   const [simulatedSubtotal, setSimulatedSubtotal] = useState(500);
 
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_admin_token') || localStorage.getItem('laban_superadmin_token') || ''
-      : '');
+  const effectiveToken = token || resolveActiveToken() || '';
 
   useEffect(() => {
     async function load() {

@@ -1,3 +1,93 @@
+import { resolveActiveToken, portalForToken } from './authSessions.js';
+
+// Every request in this module goes through this wrapper (there are no direct fetches in components).
+//
+// Identity safety: a protected request stays bound to the exact token it was sent with.
+//   - if that token is removed or replaced (sign-out, another user signing in, a revoked session) while the request is
+//     pending, the request is aborted and, if it already answered, its result is discarded (an AbortError that carries
+//     staleAuthContext): a previous user's or tenant's data can never be delivered to whoever is signed in now;
+//   - nothing is ever retried with a different token.
+// A 401 on a request that carried a bearer token raises a payload-free "auth rejected" signal naming only the PORTAL;
+// the app confirms with /auth/me and clears just that session if the server really refuses it. Auth/session endpoints
+// never raise it (no loops); each session signals at most once every 10 seconds, so a NEW session is never suppressed.
+const lastAuthSignalAt = {};
+const AUTH_ENDPOINTS = /\/auth\/|\/users\/sessions\//;
+const inFlightByToken = new Map();
+
+function bearerOf(options) {
+  const header = options?.headers?.Authorization || options?.headers?.authorization || '';
+  return /^Bearer (.+)$/.exec(String(header))?.[1] || null;
+}
+function staleAuthError() {
+  const err = new Error('The signed-in identity changed; this request was discarded.');
+  err.name = 'AbortError';
+  err.staleAuthContext = true;
+  return err;
+}
+/** True when an error only means "the identity this request belonged to is gone" (callers just ignore it). */
+export function isStaleAuthContext(err) {
+  return Boolean(err?.staleAuthContext);
+}
+/** Aborts every pending protected request that was sent with this token (called when its session is removed). */
+export function cancelRequestsForToken(token) {
+  const set = token ? inFlightByToken.get(token) : null;
+  if (!set) return;
+  for (const controller of [...set]) controller.abort(staleAuthError());
+  inFlightByToken.delete(token);
+}
+
+function signalUnauthorized(url, token) {
+  try {
+    if (typeof window === 'undefined' || AUTH_ENDPOINTS.test(String(url))) return;
+    const portal = portalForToken(token);
+    if (!portal) return;
+    const key = portal + ':' + String(token).slice(-16);
+    const now = Date.now();
+    if (now - (lastAuthSignalAt[key] || 0) < 10000) return;
+    lastAuthSignalAt[key] = now;
+    window.dispatchEvent(new CustomEvent('laban:auth-rejected', { detail: { portal } }));
+  } catch {
+    /* signalling must never break a request */
+  }
+}
+
+async function fetch(url, options) {
+  const token = bearerOf(options);
+  const guarded = Boolean(token) && typeof window !== 'undefined' && !AUTH_ENDPOINTS.test(String(url));
+  let response;
+  if (!guarded) {
+    response = await globalThis.fetch(url, options);
+  } else {
+    const controller = new AbortController();
+    if (options?.signal) {
+      if (options.signal.aborted) controller.abort(options.signal.reason);
+      else options.signal.addEventListener('abort', () => controller.abort(options.signal.reason), { once: true });
+    }
+    if (!inFlightByToken.has(token)) inFlightByToken.set(token, new Set());
+    inFlightByToken.get(token).add(controller);
+    try {
+      response = await globalThis.fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (controller.signal.aborted && controller.signal.reason?.staleAuthContext) throw controller.signal.reason;
+      throw err;
+    } finally {
+      inFlightByToken.get(token)?.delete(controller);
+      if (inFlightByToken.get(token)?.size === 0) inFlightByToken.delete(token);
+    }
+    if (!portalForToken(token)) throw staleAuthError(); // the session was removed/replaced while the answer arrived
+    for (const method of ['json', 'text']) {
+      const original = response[method].bind(response);
+      response[method] = async () => {
+        const value = await original();
+        if (!portalForToken(token)) throw staleAuthError();
+        return value;
+      };
+    }
+  }
+  if (response.status === 401) signalUnauthorized(url, token);
+  return response;
+}
+
 // Normalize API Base URL so it always ends with /api and never has trailing slashes
 let configuredBase = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
 if (!configuredBase.endsWith('/api')) {
@@ -5,24 +95,12 @@ if (!configuredBase.endsWith('/api')) {
 }
 const API_BASE_URL = configuredBase;
 
+// An explicit token wins; otherwise the token of the portal this tab is acting as. There is deliberately NO fallback to
+// another portal's token: a request must never be authorized by an unrelated session (see services/authSessions.js).
 function resolvePosToken(token) {
   if (typeof token === 'string' && token.trim()) return token;
   if (typeof window === 'undefined') return null;
-  try {
-    return (
-      localStorage.getItem('laban_admin_token') ||
-      localStorage.getItem('laban_manager_token') ||
-      localStorage.getItem('laban_cashier_token') ||
-      localStorage.getItem('laban_inventory_token') ||
-      localStorage.getItem('laban_waiter_token') ||
-      localStorage.getItem('laban_kitchen_token') ||
-      localStorage.getItem('laban_accountant_token') ||
-      localStorage.getItem('laban_superadmin_token') ||
-      null
-    );
-  } catch {
-    return null;
-  }
+  return resolveActiveToken();
 }
 
 /**
@@ -150,12 +228,7 @@ export async function fetchProducts(token = null) {
  * Create a new order after payment confirmation
  */
 export async function createOrder(orderPayload, token) {
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_waiter_token')
-      : null);
+  const effectiveToken = resolvePosToken(token);
 
   const headers = {
     'Content-Type': 'application/json',
@@ -293,14 +366,7 @@ export async function deleteProduct(id, token) {
  * Fetch all saved orders with optional filtering (date, status, serviceType, search)
  */
 export async function fetchFilteredOrders(filters = {}, token = null) {
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_superadmin_token')
-      : null);
+  const effectiveToken = resolvePosToken(token);
 
   const headers = {};
   if (effectiveToken) {
@@ -332,14 +398,7 @@ export async function fetchFilteredOrders(filters = {}, token = null) {
  * Fetch a specific order by orderNumber
  */
 export async function fetchOrderByNumber(orderNumber, token = null) {
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_cashier_token') ||
-        localStorage.getItem('laban_superadmin_token')
-      : null);
+  const effectiveToken = resolvePosToken(token);
 
   const headers = {};
   if (effectiveToken) {
@@ -1501,9 +1560,17 @@ export async function createStockTransfer(payload, token = null) {
 // ==========================================
 // AUTH LOGOUT ATTENDANCE API
 // ==========================================
-export async function logoutWithAttendance(token = null) {
-  const effectiveToken = resolvePosToken(token);
-  if (!effectiveToken) return { success: true };
+/**
+ * Ends ONE session on the server (and checks the attendance out for that same authenticated user).
+ * Resolves with an honest outcome and never throws:
+ *   { revoked: true }                   the server confirmed the session was ended
+ *   { revoked: true, alreadyInvalid }   the server no longer accepts the token (401): nothing left to revoke
+ *   { revoked: false, reason }          the server could not be reached or refused (network / 5xx / other)
+ * Only an explicit token is used - there is no fallback to another portal's token.
+ */
+export async function logoutWithAttendance(token) {
+  const effectiveToken = typeof token === 'string' && token.trim() ? token : null;
+  if (!effectiveToken) return { revoked: false, reason: 'no-token' };
   try {
     const response = await fetch(`${API_BASE_URL}/auth/logout`, {
       method: 'POST',
@@ -1512,10 +1579,35 @@ export async function logoutWithAttendance(token = null) {
         Authorization: `Bearer ${effectiveToken}`,
       },
     });
-    return await response.json();
+    if (response.status === 401) return { revoked: true, alreadyInvalid: true };
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.success) return { revoked: true, attendance: data.attendance || null };
+    return { revoked: false, reason: `http-${response.status}` };
   } catch (err) {
-    console.warn('Logout attendance notification warning:', err.message);
-    return { success: false };
+    console.warn('Logout request could not be completed:', err.message);
+    return { revoked: false, reason: 'network' };
+  }
+}
+
+/** Ends a session on the server WITHOUT any attendance side effect (used for superseded sessions and other portals). */
+export async function revokeOwnSession(token) {
+  const refs = (() => {
+    try {
+      return JSON.parse(atob(String(token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    } catch {
+      return null;
+    }
+  })();
+  if (!token || !refs?.sessionId) return { revoked: false, reason: 'no-session' };
+  try {
+    const response = await fetch(`${API_BASE_URL}/users/sessions/logout/${encodeURIComponent(refs.sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    });
+    if (response.status === 401) return { revoked: true, alreadyInvalid: true };
+    return response.ok ? { revoked: true } : { revoked: false, reason: `http-${response.status}` };
+  } catch {
+    return { revoked: false, reason: 'network' };
   }
 }
 

@@ -13,6 +13,9 @@ import {
   fetchSettings,
   fetchCurrentAuthUser,
   logoutWithAttendance,
+  revokeOwnSession,
+  cancelRequestsForToken,
+  isStaleAuthContext,
 } from './services/api';
 import {
   SOCKET_EVENTS,
@@ -29,6 +32,20 @@ import {
   applyMenuRealtimePatch,
   createConnectionAwareSyncController,
 } from './utils/realtimeSync';
+import {
+  PORTALS,
+  portalForRole,
+  readPortalToken,
+  readPortalUser,
+  writePortalSession,
+  portalsReferencing,
+  decodeSessionRefs,
+  getActivePortal,
+  setActivePortal,
+  PRIVILEGED_PORTALS,
+  removeSessionReferences,
+  portalFromStorageKey,
+} from './services/authSessions';
 import './App.css';
 
 // Lazy-loaded role portals, route views, and heavy modals (placed above route helper exports)
@@ -208,6 +225,36 @@ export function isRoleAllowedForMode(role = '', mode = '') {
   return false;
 }
 
+// Role each portal signs in as (the portal key and the role that is allowed to use it)
+const PORTAL_ROLE = {
+  superadmin: 'superadmin',
+  admin: 'admin',
+  manager: 'manager',
+  cashier: 'cashier',
+  waiter: 'waiter',
+  kitchen: 'kitchen',
+  accountant: 'accountant',
+  inventory: 'inventory',
+};
+
+/**
+ * Which stored session THIS TAB acts as. A tab acts as exactly one session and navigation never changes it.
+ *   1. the session this tab is already bound to (survives reload, back/forward); it is re-verified by the server, else
+ *   2. an UNBOUND tab (new tab, restarted browser) may restore only a non-privileged staff portal when it opened that
+ *      portal's own page (cashier at /cashier ...) - never an admin, manager or Super Admin session, and never a
+ *      session chosen because the URL's role permissions would accept it, else
+ *   3. nothing: the existing login screen is shown and the user authenticates (fresh authentication).
+ */
+export function restoreBoundPortal(mode = 'login') {
+  const bound = getActivePortal();
+  if (bound) return bound;
+  return (
+    PORTALS.find(
+      (p) => !PRIVILEGED_PORTALS.includes(p) && getHomeModeForRole(PORTAL_ROLE[p]) === mode && readPortalToken(p)
+    ) || null
+  );
+}
+
 export default function App() {
   // --- Platform Super Admin Authentication State ---
   const [superAdminToken, setSuperAdminToken] = useState(() => {
@@ -361,18 +408,42 @@ export default function App() {
     }
   });
 
-  // Derived unified active authenticated user across all roles (aligned with activePortalToken priority)
+  // The portal THIS TAB acts as. Several portals may hold independent sessions in this browser; requests, the realtime
+  // connection and the visible identity always belong to exactly one of them (no "first token wins" fallback).
+  const [activePortal, setActivePortalState] = useState(() => {
+    const portal = restoreBoundPortal(getInitialViewMode(typeof window !== 'undefined' ? window.location.pathname : '/'));
+    setActivePortal(portal); // binds this tab to that exact session (survives reload / back / forward)
+    return portal;
+  });
+  const portalTokens = {
+    superadmin: superAdminToken,
+    admin: adminToken,
+    manager: managerToken,
+    cashier: cashierToken,
+    waiter: waiterToken,
+    kitchen: kitchenToken,
+    accountant: accountantToken,
+    inventory: inventoryToken,
+  };
+  const portalUsers = {
+    superadmin: superAdminUser,
+    admin: adminUser,
+    manager: managerUser,
+    cashier: cashierUser,
+    waiter: waiterUser,
+    kitchen: kitchenUser,
+    accountant: accountantUser,
+    inventory: inventoryUser,
+  };
+
   const activeUser = useMemo(() => {
-    if (adminToken && adminUser) return { ...adminUser, role: adminUser.role || 'admin' };
-    if (managerToken && managerUser) return { ...managerUser, role: 'manager' };
-    if (cashierToken && cashierUser) return { ...cashierUser, role: 'cashier' };
-    if (inventoryToken && inventoryUser) return { ...inventoryUser, role: 'inventory' };
-    if (waiterToken && waiterUser) return { ...waiterUser, role: 'waiter' };
-    if (kitchenToken && kitchenUser) return { ...kitchenUser, role: 'kitchen' };
-    if (accountantToken && accountantUser) return { ...accountantUser, role: 'accountant' };
-    if (superAdminToken && superAdminUser) return { ...superAdminUser, role: 'superadmin' };
-    return null;
+    const token = activePortal ? portalTokens[activePortal] : null;
+    const user = activePortal ? portalUsers[activePortal] : null;
+    if (!token || !user) return null;
+    return { ...user, role: activePortal === 'admin' ? user.role || 'admin' : PORTAL_ROLE[activePortal] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    activePortal,
     superAdminToken, superAdminUser,
     adminToken, adminUser,
     managerToken, managerUser,
@@ -386,17 +457,8 @@ export default function App() {
   // Ephemeral Counter PIN Token (Auto-locks immediately after menu update/modal close)
   const [menuPinToken, setMenuPinToken] = useState(null);
 
-  // Unified active authentication token across portals for shop-scoped data fetching
-  const activePortalToken =
-    adminToken ||
-    managerToken ||
-    cashierToken ||
-    inventoryToken ||
-    waiterToken ||
-    kitchenToken ||
-    accountantToken ||
-    superAdminToken ||
-    null;
+  // Authentication token of the portal this tab acts as (used for shop-scoped data fetching)
+  const activePortalToken = (activePortal && portalTokens[activePortal]) || null;
 
   const [verifiedAuth, setVerifiedAuth] = useState({
     token: null,
@@ -404,44 +466,72 @@ export default function App() {
     isChecking: false,
   });
 
-  const clearAllPortalAuthState = useCallback(() => {
-    disconnectRealtime();
-    setSuperAdminToken(null);
-    setSuperAdminUser(null);
-    setAdminToken(null);
-    setAdminUser(null);
-    setManagerToken(null);
-    setManagerUser(null);
-    setCashierToken(null);
-    setCashierUser(null);
-    setWaiterToken(null);
-    setWaiterUser(null);
-    setKitchenToken(null);
-    setKitchenUser(null);
-    setAccountantToken(null);
-    setAccountantUser(null);
-    setInventoryToken(null);
-    setInventoryUser(null);
+  const portalStateSetters = {
+    superadmin: [setSuperAdminToken, setSuperAdminUser],
+    admin: [setAdminToken, setAdminUser],
+    manager: [setManagerToken, setManagerUser],
+    cashier: [setCashierToken, setCashierUser],
+    waiter: [setWaiterToken, setWaiterUser],
+    kitchen: [setKitchenToken, setKitchenUser],
+    accountant: [setAccountantToken, setAccountantUser],
+    inventory: [setInventoryToken, setInventoryUser],
+  };
+  const activePortalRef = useRef(activePortal);
+  activePortalRef.current = activePortal;
+  const activeTokenRef = useRef(activePortalToken);
+  activeTokenRef.current = activePortalToken;
 
-    try {
-      localStorage.removeItem('laban_superadmin_token');
-      localStorage.removeItem('laban_superadmin_user');
-      localStorage.removeItem('laban_admin_token');
-      localStorage.removeItem('laban_admin_user');
-      localStorage.removeItem('laban_manager_token');
-      localStorage.removeItem('laban_manager_user');
-      localStorage.removeItem('laban_cashier_token');
-      localStorage.removeItem('laban_cashier_user');
-      localStorage.removeItem('laban_waiter_token');
-      localStorage.removeItem('laban_waiter_user');
-      localStorage.removeItem('laban_kitchen_token');
-      localStorage.removeItem('laban_kitchen_user');
-      localStorage.removeItem('laban_accountant_token');
-      localStorage.removeItem('laban_accountant_user');
-      localStorage.removeItem('laban_inventory_token');
-      localStorage.removeItem('laban_inventory_user');
-    } catch {}
+  /** React state only (no storage writes) for one portal. */
+  const applyPortalState = useCallback((portal, token, user) => {
+    const setters = portalStateSetters[portal];
+    if (!setters) return;
+    setters[0](token || null);
+    setters[1](token ? user || null : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Binds this tab to one portal's current session (sign-in / restore only), or unbinds it with null. */
+  const switchPortal = useCallback((portal) => {
+    setActivePortal(portal);
+    setActivePortalState(portal || null);
+  }, []);
+
+  /**
+   * Removes the browser references to ONE exact session: stored portals whose token equals it or carry the same session
+   * id (state + storage), and aborts its pending protected requests. Anything else - another portal, or a NEWER session
+   * that replaced this one in the same portal - is untouched. Does not call the server.
+   */
+  const clearSessionReferences = useCallback(
+    (token) => {
+      if (!token) return { cleared: [], activeWas: false };
+      const activeWas = Boolean(activeTokenRef.current) && activeTokenRef.current === token;
+      const cleared = removeSessionReferences(token);
+      cleared.forEach((p) => applyPortalState(p, null, null));
+      cancelRequestsForToken(token);
+      if (activeWas) {
+        disconnectRealtime();
+        switchPortal(null);
+      }
+      return { cleared, activeWas };
+    },
+    [applyPortalState, switchPortal]
+  );
+
+  const resetAfterPortalCleared = useCallback(() => {
+    setVerifiedAuth({ token: null, user: null, isChecking: false });
+    setViewMode('login');
+    window.history.replaceState({ mode: 'login' }, '', '/login');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** The server's answer is applied only if it still describes THIS tab's current session and the same identity. */
+  const answerStillApplies = (portal, token, liveUser) => {
+    if (portal !== activePortalRef.current || activeTokenRef.current !== token || readPortalToken(portal) !== token) return false;
+    const refs = decodeSessionRefs(token);
+    if (refs?.id && String(liveUser?.id ?? '') !== refs.id) return false;
+    if (refs?.tenantId && liveUser?.tenantId && String(liveUser.tenantId) !== refs.tenantId) return false;
+    return true;
+  };
 
   const verifiedUser = useMemo(() => {
     if (!activePortalToken) return null;
@@ -468,6 +558,7 @@ export default function App() {
   }, [verifiedUser, activePortalToken]);
 
   // Store & Billing Settings
+  const initialSettingsRef = useRef(null);
   const [settings, setSettings] = useState({
     businessName: 'NexPOS',
     address: 'Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038',
@@ -503,10 +594,12 @@ export default function App() {
   const loadStoreSettings = useCallback(async (overrideToken = activePortalToken) => {
     try {
       const data = await fetchSettings(overrideToken);
+      if (activeTokenRef.current !== overrideToken) return; // the identity changed meanwhile: never show another tenant's settings
       if (data) {
         setSettings((prev) => ({ ...prev, ...data }));
       }
     } catch (e) {
+      if (isStaleAuthContext(e)) return;
       console.warn('Failed to load store settings:', e.message);
     }
   }, [activePortalToken]);
@@ -555,8 +648,10 @@ export default function App() {
   // Validate active token against backend database so stale or tampered localStorage roles are rejected
   useEffect(() => {
     let cancelled = false;
+    const portal = activePortal;
+    const token = activePortalToken;
 
-    if (!activePortalToken) {
+    if (!token) {
       setVerifiedAuth({ token: null, user: null, isChecking: false });
       return () => {
         cancelled = true;
@@ -564,60 +659,112 @@ export default function App() {
     }
 
     setVerifiedAuth((prev) => ({
-      token: prev.token === activePortalToken ? prev.token : null,
-      user: prev.token === activePortalToken ? prev.user : null,
+      token: prev.token === token ? prev.token : null,
+      user: prev.token === token ? prev.user : null,
       isChecking: true,
     }));
 
-    fetchCurrentAuthUser(activePortalToken)
+    fetchCurrentAuthUser(token)
       .then((liveUser) => {
-        if (cancelled) return;
-        setVerifiedAuth({ token: activePortalToken, user: liveUser, isChecking: false });
+        if (cancelled || !answerStillApplies(portal, token, liveUser)) return; // outdated answer: never overwrites newer state
+        setVerifiedAuth({ token, user: liveUser, isChecking: false });
       })
       .catch((err) => {
         if (cancelled) return;
         if (err?.status === 401 || err?.status === 403) {
-          clearAllPortalAuthState();
-          setVerifiedAuth({ token: null, user: null, isChecking: false });
-          setViewMode('login');
-          window.history.replaceState({ mode: 'login' }, '', '/login');
+          if (readPortalToken(portal) !== token) return; // that session was already replaced: nothing of the new one is cleared
+          // Confirmed by the server: end only THIS exact session; other portals and newer sessions keep theirs
+          const { activeWas } = clearSessionReferences(token);
+          if (activeWas) resetAfterPortalCleared();
         } else {
-          // Offline / transient network fallback
-          setVerifiedAuth({ token: activePortalToken, user: null, isChecking: false });
+          // Offline / transient network or 5xx: keep the token, it is re-validated on the next attempt
+          setVerifiedAuth({ token, user: null, isChecking: false });
         }
       });
 
     return () => {
       cancelled = true;
       };
-  }, [activePortalToken, clearAllPortalAuthState]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePortalToken, activePortal, clearSessionReferences, resetAfterPortalCleared]);
 
-  // Realtime reported that this session was ended or rejected: confirm with the server before clearing anything.
-  // Only a confirmed 401/403 clears auth state; network failures and 5xx keep the token for later revalidation.
-  useEffect(() => {
-    if (!activePortalToken) return undefined;
-    let cancelled = false;
-    const revalidate = () => {
-      fetchCurrentAuthUser(activePortalToken)
+  // Confirms a stored session with the server. One check per EXACT session at a time (a newer session of the same portal
+  // is never suppressed by an older check). Only a confirmed 401/403 clears that exact session; network failure and 5xx
+  // keep it. The answer is applied only if it still describes the tab's current session.
+  const pendingChecksRef = useRef(new Set());
+  const revalidateStored = useCallback(
+    (portal, token) => {
+      if (!portal || !token || pendingChecksRef.current.has(token)) return;
+      pendingChecksRef.current.add(token);
+      fetchCurrentAuthUser(token)
         .then((liveUser) => {
-          if (!cancelled) setVerifiedAuth({ token: activePortalToken, user: liveUser, isChecking: false });
+          if (readPortalToken(portal) !== token) return; // replaced meanwhile: outdated answer
+          if (portal === activePortalRef.current) {
+            if (answerStillApplies(portal, token, liveUser)) setVerifiedAuth({ token, user: liveUser, isChecking: false });
+            else if (activeTokenRef.current === token) {
+              // the server describes a different identity than this token claims: refuse that session
+              const { activeWas } = clearSessionReferences(token);
+              if (activeWas) resetAfterPortalCleared();
+            }
+          }
         })
         .catch((err) => {
-          if (cancelled) return;
-          if (err?.status === 401 || err?.status === 403) {
-            clearAllPortalAuthState();
-            setVerifiedAuth({ token: null, user: null, isChecking: false });
-            setViewMode('login');
-            window.history.replaceState({ mode: 'login' }, '', '/login');
-          }
-        });
+          if (err?.status !== 401 && err?.status !== 403) return;
+          if (readPortalToken(portal) !== token) return; // replaced meanwhile: an outdated failure clears nothing
+          const { activeWas } = clearSessionReferences(token);
+          if (activeWas) resetAfterPortalCleared();
+        })
+        .finally(() => pendingChecksRef.current.delete(token));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clearSessionReferences, resetAfterPortalCleared]
+  );
+
+  // A request or the realtime connection reported that a session was rejected: confirm before clearing anything.
+  useEffect(() => {
+    const onRejected = (e) => {
+      const portal = e?.detail?.portal;
+      revalidateStored(portal, portal ? readPortalToken(portal) : null);
     };
-    window.addEventListener('laban:realtime-auth-rejected', revalidate);
+    const onRealtimeRejected = (e) => {
+      // identified by the SESSION the socket belonged to; a socket of an already replaced session matches nothing
+      const sessionId = e?.detail?.sessionId;
+      if (!sessionId) return;
+      portalsReferencing({ sessionId }).forEach((p) => revalidateStored(p, readPortalToken(p)));
+    };
+    window.addEventListener('laban:auth-rejected', onRejected);
+    window.addEventListener('laban:realtime-auth-rejected', onRealtimeRejected);
     return () => {
-      cancelled = true;
-      window.removeEventListener('laban:realtime-auth-rejected', revalidate);
+      window.removeEventListener('laban:auth-rejected', onRejected);
+      window.removeEventListener('laban:realtime-auth-rejected', onRealtimeRejected);
     };
-  }, [activePortalToken, clearAllPortalAuthState]);
+  }, [revalidateStored]);
+
+  // Cross-tab synchronization: other tabs signing in/out change the stored portal sessions; this tab mirrors that.
+  // If the exact session THIS tab is bound to was removed or replaced elsewhere, this tab signs out locally - it never
+  // silently becomes the identity another tab signed in.
+  useEffect(() => {
+    const onStorage = (e) => {
+      const portal = e.key === null ? null : portalFromStorageKey(e.key);
+      if (e.key !== null && !portal) return;
+      const affected = portal ? [portal] : PORTALS;
+      for (const p of affected) {
+        if (p === activePortalRef.current && getActivePortal() === null) {
+          cancelRequestsForToken(activeTokenRef.current);
+          disconnectRealtime();
+          switchPortal(null);
+          const stored = readPortalToken(p); // whatever another tab stored there is mirrored, but this tab does not adopt it
+          applyPortalState(p, stored, stored ? readPortalUser(p) : null);
+          resetAfterPortalCleared();
+          continue;
+        }
+        const token = readPortalToken(p);
+        applyPortalState(p, token, token ? readPortalUser(p) : null);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [applyPortalState, switchPortal, resetAfterPortalCleared]);
 
   // Sync URL history on initial mount & enforce backend-verified RBAC routes
   useEffect(() => {
@@ -840,12 +987,14 @@ export default function App() {
     setCatalogError(null);
     try {
       const liveProducts = await fetchProducts(overrideToken);
+      if (activeTokenRef.current !== overrideToken) return; // the identity changed meanwhile: discard
       if (liveProducts && liveProducts.length > 0) {
         setProducts(liveProducts);
       } else {
         setProducts([]);
       }
     } catch (err) {
+      if (isStaleAuthContext(err)) return;
       console.warn('Could not load products from backend API:', err);
       setCatalogError('Unable to reach backend catalog. Check your server connection.');
     } finally {
@@ -859,11 +1008,13 @@ export default function App() {
         fetchRecipes({ status: 'Active' }, overrideToken),
         fetchMasterData(overrideToken).catch(() => null),
       ]);
+      if (activeTokenRef.current !== overrideToken) return; // the identity changed meanwhile: discard
       setRecipes(Array.isArray(liveRecipes) ? liveRecipes : []);
       if (masterData && Array.isArray(masterData.categories)) {
         setMasterCategories(masterData.categories);
       }
     } catch (err) {
+      if (isStaleAuthContext(err)) return;
       console.warn('Could not load recipes from backend API:', err);
     }
   }, [activePortalToken]);
@@ -951,10 +1102,12 @@ export default function App() {
   const loadSavedOrders = useCallback(async (overrideToken = activePortalToken) => {
     try {
       const savedOrders = await fetchSavedOrders(overrideToken);
+      if (activeTokenRef.current !== overrideToken) return; // the identity changed meanwhile: discard
       if (savedOrders) {
         setOrderHistory(savedOrders);
       }
     } catch (err) {
+      if (isStaleAuthContext(err)) return;
       console.warn('Could not load saved orders from backend:', err);
     }
   }, [activePortalToken]);
@@ -966,10 +1119,25 @@ export default function App() {
     }
     try {
       const liveTables = await fetchTables({ activeOnly: true }, overrideToken);
+      if (activeTokenRef.current !== overrideToken) return; // the identity changed meanwhile: discard
       setActiveTables(Array.isArray(liveTables) ? liveTables : []);
     } catch (err) {
+      if (isStaleAuthContext(err)) return;
       console.warn('Could not load active restaurant tables:', err);
     }
+  }, [activePortalToken]);
+
+  // Whenever the acting identity changes (sign-in, sign-out, another session), everything fetched under the previous
+  // identity is removed at once, so the previous user's / tenant's data is never visible while the new session loads.
+  useEffect(() => {
+    if (!initialSettingsRef.current) initialSettingsRef.current = settings;
+    setProducts([]);
+    setRecipes([]);
+    setMasterCategories([]);
+    setActiveTables([]);
+    setOrderHistory([]);
+    setSettings(initialSettingsRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePortalToken]);
 
   const posHydratedTokenRef = useRef(null);
@@ -1190,64 +1358,24 @@ export default function App() {
   const handleAdminLoginSuccess = (token, user, role) => {
     const rawRole = (user?.role || role || '').toLowerCase();
     const resolvedRole = rawRole || 'cashier';
+    const portal = portalForRole(resolvedRole);
 
-    // Clear previous session tokens so role switching never leaves colliding credentials
-    clearAllPortalAuthState();
+    // Signing in writes ONLY this portal; sessions held by other portals stay exactly as they are.
+    // A different session previously stored under this same portal is superseded: end it on the server
+    // (session-only revoke, no attendance side effect) so it is not left alive without any reference.
+    const superseded = readPortalToken(portal);
+    if (superseded && superseded !== token) revokeOwnSession(superseded);
+
+    writePortalSession(portal, token, user);
+    applyPortalState(portal, token, user);
+    switchPortal(portal); // binds THIS tab to the session that was just authenticated
     setVerifiedAuth({ token, user: { ...user, role: resolvedRole }, isChecking: false });
 
-    if (resolvedRole === 'superadmin') {
-      setSuperAdminToken(token);
-      setSuperAdminUser(user);
-      localStorage.setItem('laban_superadmin_token', token);
-      localStorage.setItem('laban_superadmin_user', JSON.stringify(user));
-      navigateTo('superadmin');
-    } else if (resolvedRole === 'admin' || resolvedRole === 'shopadmin') {
-      setAdminToken(token);
-      setAdminUser(user);
-      localStorage.setItem('laban_admin_token', token);
-      localStorage.setItem('laban_admin_user', JSON.stringify(user));
-      if (pendingAdminNav) {
-        setAdminInitialTab(pendingAdminNav);
-        setPendingAdminNav(null);
-      }
-      navigateTo('admin');
-    } else if (resolvedRole === 'manager') {
-      setManagerToken(token);
-      setManagerUser(user);
-      localStorage.setItem('laban_manager_token', token);
-      localStorage.setItem('laban_manager_user', JSON.stringify(user));
-      navigateTo('manager');
-    } else if (resolvedRole === 'waiter') {
-      setWaiterToken(token);
-      setWaiterUser(user);
-      localStorage.setItem('laban_waiter_token', token);
-      localStorage.setItem('laban_waiter_user', JSON.stringify(user));
-      navigateTo('waiter');
-    } else if (resolvedRole === 'kitchen') {
-      setKitchenToken(token);
-      setKitchenUser(user);
-      localStorage.setItem('laban_kitchen_token', token);
-      localStorage.setItem('laban_kitchen_user', JSON.stringify(user));
-      navigateTo('kitchen');
-    } else if (resolvedRole === 'accountant') {
-      setAccountantToken(token);
-      setAccountantUser(user);
-      localStorage.setItem('laban_accountant_token', token);
-      localStorage.setItem('laban_accountant_user', JSON.stringify(user));
-      navigateTo('accountant');
-    } else if (resolvedRole === 'inventory') {
-      setInventoryToken(token);
-      setInventoryUser(user);
-      localStorage.setItem('laban_inventory_token', token);
-      localStorage.setItem('laban_inventory_user', JSON.stringify(user));
-      navigateTo('inventory');
-    } else {
-      setCashierToken(token);
-      setCashierUser(user);
-      localStorage.setItem('laban_cashier_token', token);
-      localStorage.setItem('laban_cashier_user', JSON.stringify(user));
-      navigateTo('pos');
+    if (portal === 'admin' && pendingAdminNav) {
+      setAdminInitialTab(pendingAdminNav);
+      setPendingAdminNav(null);
     }
+    navigateTo(getHomeModeForRole(PORTAL_ROLE[portal]));
 
     try {
       const savedRedirect = sessionStorage.getItem('laban_redirect_after_login');
@@ -1261,62 +1389,91 @@ export default function App() {
     } catch {}
   };
 
-  const handleLogout = async () => {
-    const logoutToken = cashierToken || activePortalToken;
-    if (logoutToken) {
-      await logoutWithAttendance(logoutToken);
-      try {
-        window.dispatchEvent(new CustomEvent('laban_attendance_updated'));
-      } catch {}
-    }
-
-    clearAllPortalAuthState();
+  const resetProtectedUi = () => {
     setVerifiedAuth({ token: null, user: null, isChecking: false });
-
     setProducts([]);
     setRecipes([]);
     setActiveTables([]);
     setOrderHistory([]);
-
-    navigateTo('login');
   };
 
-  const handleSuperAdminLogout = () => {
-    setSuperAdminToken(null);
-    setSuperAdminUser(null);
-    localStorage.removeItem('laban_superadmin_token');
-    localStorage.removeItem('laban_superadmin_user');
-    navigateTo('login');
-  };
-
-  const handleManagerLogout = () => {
-    setManagerToken(null);
-    setManagerUser(null);
-    localStorage.removeItem('laban_manager_token');
-    localStorage.removeItem('laban_manager_user');
-    navigateTo('login');
-  };
-
-  const handleCashierLogout = async () => {
-    if (cashierToken) {
-      await logoutWithAttendance(cashierToken);
+  /**
+   * Signs ONE session out. The exact session (portal, token, user, tenant, session id) is captured when the click
+   * happens; the server ends exactly that session (and checks that same user's attendance out). When the answer arrives
+   * only the browser references to THAT session are removed: a newer session that replaced it, another user's session
+   * and other portals are never touched, and the visible identity is not signed out unless it was this session.
+   * If the server cannot confirm (network, outage) the device is still signed out locally, but the user is told the
+   * server-side session could not be confirmed ended - never a false "revoked".
+   */
+  const signOutPortal = async (portal) => {
+    const token = portal ? readPortalToken(portal) : null;
+    if (!token) {
+      if (!activeTokenRef.current) navigateTo('login');
+      return;
+    }
+    const outcome = await logoutWithAttendance(token);
+    if (outcome.revoked && !outcome.alreadyInvalid) {
       try {
         window.dispatchEvent(new CustomEvent('laban_attendance_updated'));
       } catch {}
     }
-    setCashierToken(null);
-    setCashierUser(null);
-    localStorage.removeItem('laban_cashier_token');
-    localStorage.removeItem('laban_cashier_user');
-    navigateTo('login');
+
+    const { activeWas } = clearSessionReferences(token);
+    if (activeWas) {
+      resetProtectedUi();
+      navigateTo('login');
+    }
+
+    if (!outcome.revoked) {
+      try {
+        window.alert(
+          'You were signed out on this device, but the server could not confirm that your session was ended ' +
+            '(' + (outcome.reason || 'no response') + '). It stays valid on the server until it expires; ' +
+            'sign in again and use "Log out of all devices" in your profile to end it now.'
+        );
+      } catch {}
+    }
   };
 
-  const handleAdminLogout = () => {
-    setAdminToken(null);
-    setAdminUser(null);
-    localStorage.removeItem('laban_admin_token');
-    localStorage.removeItem('laban_admin_user');
-    navigateTo('login');
+  // The visible "Sign out" always ends the session this tab is acting as
+  const handleLogout = () => signOutPortal(activePortalRef.current);
+  const handleSuperAdminLogout = () => signOutPortal('superadmin');
+  const handleManagerLogout = () => signOutPortal('manager');
+  const handleCashierLogout = () => signOutPortal('cashier');
+  const handleAdminLogout = () => signOutPortal('admin');
+
+  /**
+   * The server revoked sessions on request of this user (profile page). The acting user and session were captured
+   * when the request STARTED (actor), never read from whatever is active when the answer arrives.
+   *   'session'  one session id (the server confirmed it)
+   *   'all'      every session of the actor: the actor's own session is confirmed revoked; the actor's other stored
+   *              sessions are re-checked with the server (a session created meanwhile survives, a revoked one is cleared)
+   *   'others'   same re-check for every stored session of the actor except the one that stays
+   * Other users' sessions are never examined.
+   */
+  const handleSessionsRevoked = ({ scope, sessionId = null, actor = null } = {}) => {
+    const clearExact = (sid) => {
+      let activeCleared = false;
+      portalsReferencing({ sessionId: sid }).forEach((p) => {
+        const { activeWas } = clearSessionReferences(readPortalToken(p));
+        activeCleared = activeCleared || activeWas;
+      });
+      if (activeCleared) {
+        resetProtectedUi();
+        navigateTo('login');
+      }
+    };
+    if (scope === 'session' && sessionId) {
+      clearExact(sessionId);
+      return;
+    }
+    if (!actor?.userId) return;
+    if (scope === 'all' && actor.sessionId) clearExact(actor.sessionId);
+    if (scope === 'all' || scope === 'others') {
+      portalsReferencing({ userId: actor.userId, exceptSessionId: scope === 'others' ? actor.sessionId : null }).forEach((p) =>
+        revalidateStored(p, readPortalToken(p))
+      );
+    }
   };
 
   const handleNavigateRail = (view) => {
@@ -2387,6 +2544,7 @@ export default function App() {
                 }));
               }}
               onLogout={handleLogout}
+              onSessionsRevoked={handleSessionsRevoked}
             />
           </main>
         </div>

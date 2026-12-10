@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { decodeSessionRefs } from './authSessions';
 
 export const SOCKET_EVENTS = {
   ORDER_CREATED: 'order:created',
@@ -166,6 +167,7 @@ export function connectRealtime(token) {
   // The server refused or ended this session (expired / revoked / deactivated). Stop reconnecting with the stale token
   // and let the app confirm with /auth/me; transient failures (network, 503, authorization-unavailable) keep reconnecting.
   const rejectAuth = (reason) => {
+    const sessionId = decodeSessionRefs(activeToken)?.sessionId || null; // the session THIS socket belongs to (never the token)
     try {
       if (socketInstance) {
         socketInstance.io.opts.reconnection = false;
@@ -175,7 +177,7 @@ export function connectRealtime(token) {
       // ignore teardown errors
     }
     try {
-      window.dispatchEvent(new CustomEvent('laban:realtime-auth-rejected', { detail: { reason } }));
+      window.dispatchEvent(new CustomEvent('laban:realtime-auth-rejected', { detail: { reason, sessionId } }));
     } catch {
       // non-browser environment
     }

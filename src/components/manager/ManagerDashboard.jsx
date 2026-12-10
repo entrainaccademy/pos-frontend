@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { resolveActiveToken } from '../../services/authSessions.js';
 import Dashboard from '../dashboard/Dashboard';
 import AiInsightsComingSoon from '../dashboard/AiInsightsComingSoon';
 import { fetchManagerStats } from '../../services/api';
@@ -147,14 +148,7 @@ export default function ManagerDashboard({
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const effectiveToken =
-    token ||
-    (typeof window !== 'undefined'
-      ? localStorage.getItem('laban_manager_token') ||
-        localStorage.getItem('laban_admin_token') ||
-        localStorage.getItem('laban_cashier_token')
-      : null) ||
-    null;
+  const effectiveToken = token || resolveActiveToken() || '';
 
   const loadStats = useCallback(async () => {
     setIsLoadingStats(true);

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { decodeSessionRefs } from '../../services/authSessions.js';
 import {
   fetchUserProfile,
   updateUserProfile,
@@ -9,7 +10,7 @@ import {
   changePassword,
 } from '../../services/api';
 
-export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogout }) {
+export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogout, onSessionsRevoked }) {
   const [profileData, setProfileData] = useState(null);
   const [organization, setOrganization] = useState(null);
   const [sessions, setSessions] = useState([]);
@@ -196,20 +197,27 @@ export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogo
   // Session Actions
   const handleConfirmAction = async () => {
     const { type, targetSessionId } = confirmModal;
+    // The acting user and session are captured NOW, before the request: a delayed answer can then only ever affect them
+    const refs = decodeSessionRefs(token);
+    const actor = refs?.id ? { userId: refs.id, sessionId: refs.sessionId } : null;
     setConfirmModal({ isOpen: false, type: null, targetSessionId: null, targetDeviceName: '' });
 
     try {
       if (type === 'terminate_single' && targetSessionId) {
         await terminateUserSession(targetSessionId, token);
         setSessions((prev) => prev.filter((s) => s.sessionId !== targetSessionId));
+        if (onSessionsRevoked) onSessionsRevoked({ scope: 'session', sessionId: targetSessionId, actor });
         setSuccessMsg('Session terminated successfully.');
       } else if (type === 'logout_others') {
         await logoutOtherSessions(token);
         setSessions((prev) => prev.filter((s) => s.isCurrent));
+        if (onSessionsRevoked) onSessionsRevoked({ scope: 'others', actor });
         setSuccessMsg('Successfully logged out of all other devices.');
       } else if (type === 'logout_all') {
         await logoutAllSessions(token);
-        if (onLogout) onLogout();
+        // The server already ended every session of this user: clear their browser references without a second logout call
+        if (onSessionsRevoked) onSessionsRevoked({ scope: 'all', actor });
+        else if (onLogout) onLogout();
       }
     } catch (err) {
       setError(err.message || 'Action failed.');
