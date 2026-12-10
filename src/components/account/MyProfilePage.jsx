@@ -381,7 +381,7 @@ export default function MyProfilePage({ token, currentUser, onUpdateUser, onLogo
                 value={formEmail}
                 onChange={(e) => setFormEmail(e.target.value)}
                 disabled={!isEditing}
-                placeholder="user@posplatform.com"
+                placeholder="name@example.com"
                 className={`w-full px-3.5 py-2 text-xs rounded-md border transition-colors ${
                   isEditing
                     ? 'bg-white border-slate-300 text-slate-900 focus:outline-none focus:ring-1 focus:ring-orange-500 focus:border-orange-500'

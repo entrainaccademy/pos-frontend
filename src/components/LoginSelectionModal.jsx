@@ -108,35 +108,6 @@ export default function LoginSelectionModal({
     }
   };
 
-  // Quick Demo Prefills helper
-  const handlePrefillDemo = (demoType) => {
-    if (demoType === 'superadmin') {
-      setEmail('superadmin@posplatform.com');
-      setPassword('PlatformMaster@2026');
-    } else if (demoType === 'shopadmin') {
-      setEmail('admin@nexpos.com');
-      setPassword('NexPOSAdmin@2026');
-    } else if (demoType === 'manager') {
-      setEmail('manager@nexpos.com');
-      setPassword('Manager@2026');
-    } else if (demoType === 'cashier') {
-      setEmail('cashier@nexpos.com');
-      setPassword('Cashier@2026');
-    } else if (demoType === 'waiter') {
-      setEmail('waiter@nexpos.com');
-      setPassword('Waiter@2026');
-    } else if (demoType === 'kitchen') {
-      setEmail('kitchen@nexpos.com');
-      setPassword('Kitchen@2026');
-    } else if (demoType === 'accountant') {
-      setEmail('accountant@nexpos.com');
-      setPassword('Accountant@2026');
-    } else if (demoType === 'inventory') {
-      setEmail('inventory@nexpos.com');
-      setPassword('Inventory@2026');
-    }
-  };
-
   const staffRolesList = [
     { id: 'manager', label: 'Manager', desc: 'Store operations & reports' },
     { id: 'cashier', label: 'Cashier', desc: 'POS billing & counter checkout' },
@@ -325,7 +296,6 @@ export default function LoginSelectionModal({
                       type="button"
                       onClick={() => {
                         setStaffRole(r.id);
-                        handlePrefillDemo(r.id);
                       }}
                       className={`flex items-center justify-center py-1 px-1.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                         staffRole === r.id
@@ -365,7 +335,7 @@ export default function LoginSelectionModal({
                     required
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
-                    placeholder="name@nexpos.com"
+                    placeholder="name@example.com"
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
                   />
                 </div>
@@ -409,13 +379,7 @@ export default function LoginSelectionModal({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={
-                      selectedCategory === 'superadmin'
-                        ? 'superadmin@posplatform.com'
-                        : selectedCategory === 'shopadmin'
-                        ? 'admin@nexpos.com'
-                        : `${staffRole}@nexpos.com`
-                    }
+                    placeholder="name@example.com"
                     className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
                   />
                 </div>
@@ -459,21 +423,6 @@ export default function LoginSelectionModal({
                       </svg>
                     </button>
                   </div>
-                </div>
-
-                {/* Demo Credentials Quick-Fill Chip */}
-                <div className="pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (selectedCategory === 'superadmin') handlePrefillDemo('superadmin');
-                      else if (selectedCategory === 'shopadmin') handlePrefillDemo('shopadmin');
-                      else handlePrefillDemo(staffRole);
-                    }}
-                    className="text-[11px] font-medium text-slate-500 hover:text-orange-600 transition-colors cursor-pointer"
-                  >
-                    <span className="underline">Use demo credentials for {selectedCategory === 'superadmin' ? 'Super Admin' : selectedCategory === 'shopadmin' ? 'Shop Admin' : staffRole}</span>
-                  </button>
                 </div>
 
                 {/* Form Actions */}

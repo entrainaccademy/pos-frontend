@@ -49,7 +49,7 @@ export default function ProfileDropdown({
   };
 
   const userName = user?.name || 'Store Administrator';
-  const userEmail = user?.email || 'admin@posplatform.com';
+  const userEmail = user?.email || '';
   const userRole = (user?.role || 'admin').toUpperCase();
   const avatarUrl = user?.avatar || '';
 

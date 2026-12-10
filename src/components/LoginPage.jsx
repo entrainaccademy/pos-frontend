@@ -147,7 +147,7 @@ export default function LoginPage({ onLoginSuccess }) {
                     type="text"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@nexpos.com"
+                    placeholder="name@example.com"
                     className="w-full h-8 pl-8 pr-3 rounded-md bg-white border border-slate-300 text-slate-900 text-xs font-normal outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors placeholder:text-slate-400"
                     autoComplete="username"
                     required
@@ -271,7 +271,7 @@ export default function LoginPage({ onLoginSuccess }) {
                   type="email"
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="user@nexpos.com"
+                  placeholder="name@example.com"
                   className="w-full h-8 px-2.5 rounded-md bg-white border border-slate-300 text-slate-900 text-xs font-normal outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-colors placeholder:text-slate-400"
                   required
                 />

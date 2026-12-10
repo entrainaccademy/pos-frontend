@@ -183,7 +183,7 @@ export default function AdminLoginModal({
                 required
                 value={resetEmail}
                 onChange={(e) => setResetEmail(e.target.value)}
-                placeholder="manager@nexpos.com"
+                placeholder="name@example.com"
                 className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               />
             </div>
@@ -239,15 +239,7 @@ export default function AdminLoginModal({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={
-                  selectedRole === 'superadmin'
-                    ? 'superadmin@posplatform.com'
-                    : selectedRole === 'admin'
-                    ? 'admin@nexpos.com'
-                    : selectedRole === 'manager'
-                    ? 'manager@nexpos.com'
-                    : 'cashier@nexpos.com'
-                }
+                placeholder="name@example.com"
                 className="w-full h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
               />
             </div>

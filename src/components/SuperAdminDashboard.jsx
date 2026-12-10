@@ -288,7 +288,7 @@ export default function SuperAdminDashboard({ token, user, onLogout }) {
               </span>
             </div>
             <p className="text-[10px] text-slate-500 mt-0.5">
-              Logged in as <span className="font-medium text-slate-700">{user?.email || 'superadmin@posplatform.com'}</span>
+              Logged in as <span className="font-medium text-slate-700">{user?.email || 'Super Admin'}</span>
             </p>
           </div>
         </div>
