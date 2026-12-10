@@ -592,6 +592,33 @@ export default function App() {
       };
   }, [activePortalToken, clearAllPortalAuthState]);
 
+  // Realtime reported that this session was ended or rejected: confirm with the server before clearing anything.
+  // Only a confirmed 401/403 clears auth state; network failures and 5xx keep the token for later revalidation.
+  useEffect(() => {
+    if (!activePortalToken) return undefined;
+    let cancelled = false;
+    const revalidate = () => {
+      fetchCurrentAuthUser(activePortalToken)
+        .then((liveUser) => {
+          if (!cancelled) setVerifiedAuth({ token: activePortalToken, user: liveUser, isChecking: false });
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (err?.status === 401 || err?.status === 403) {
+            clearAllPortalAuthState();
+            setVerifiedAuth({ token: null, user: null, isChecking: false });
+            setViewMode('login');
+            window.history.replaceState({ mode: 'login' }, '', '/login');
+          }
+        });
+    };
+    window.addEventListener('laban:realtime-auth-rejected', revalidate);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('laban:realtime-auth-rejected', revalidate);
+    };
+  }, [activePortalToken, clearAllPortalAuthState]);
+
   // Sync URL history on initial mount & enforce backend-verified RBAC routes
   useEffect(() => {
     const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';

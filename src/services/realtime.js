@@ -163,8 +163,32 @@ export function connectRealtime(token) {
     notifyStatusChange();
   });
 
+  // The server refused or ended this session (expired / revoked / deactivated). Stop reconnecting with the stale token
+  // and let the app confirm with /auth/me; transient failures (network, 503, authorization-unavailable) keep reconnecting.
+  const rejectAuth = (reason) => {
+    try {
+      if (socketInstance) {
+        socketInstance.io.opts.reconnection = false;
+        socketInstance.disconnect();
+      }
+    } catch {
+      // ignore teardown errors
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('laban:realtime-auth-rejected', { detail: { reason } }));
+    } catch {
+      // non-browser environment
+    }
+  };
+  socketInstance.on('realtime:error', (payload) => {
+    if (['SESSION_REVOKED', 'ACCOUNT_REVOKED', 'TOKEN_EXPIRED', 'SHOP_NOT_ACTIVE'].includes(payload?.code)) {
+      rejectAuth(payload.code);
+    }
+  });
+
   socketInstance.on('connect_error', (err) => {
     hasReceivedRealtimeReady = false;
+    if (/^(Unauthorized|Forbidden)/.test(String(err?.message || ''))) rejectAuth('HANDSHAKE_REJECTED');
     if (hasEverConnected) {
       isDisconnectedAfterConnect = true;
     }
